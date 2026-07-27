@@ -1,6 +1,5 @@
 {
   "name": "nolanbjarneschiemann/php-precompiler",
-  "version": "0.0.1",
   "description": "A php precompiler",
   "minimum-stability": "stable",
   "license": "proprietary",
