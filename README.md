@@ -1,9 +1,8 @@
 # PHP Precompiler/Caching
-The "PHP Precompiler/Caching" project explores efficient ways to manage, optimize, and serve PHP files with improved performance.\
-While not aiming to revolutionize the market, the project focuses on experimenting with practical techniques such as precompilation, smart caching, and minimal runtime overhead.
-Its primary goal is to serve as a testing ground for personal development and to better understand how PHP performance can be enhanced in controlled environments.
+Das Projekt „PHP Precompiler/Caching“ untersucht effiziente Möglichkeiten zur Verwaltung, Optimierung und Bereitstellung von PHP-Dateien mit verbesserter Leistung.
+Das Projekt zielt zwar nicht darauf ab, den Markt zu revolutionieren, konzentriert sich jedoch auf das Experimentieren mit praktischen Techniken wie Vorkompilierung, intelligentem Caching und minimalem Laufzeitaufwand. Sein vorrangiges Ziel ist es, als Testumgebung für die persönliche Weiterentwicklung zu dienen und ein besseres Verständnis dafür zu gewinnen, wie die PHP-Leistung in kontrollierten Umgebungen verbessert werden kann.
 
-Over time, the project may evolve as insights and challenges emerge.
+Im Laufe der Zeit kann sich das Projekt weiterentwickeln, je nachdem, welche Erkenntnisse gewonnen werden und welche Herausforderungen sich ergeben.
 
 ## Stand
 
@@ -29,19 +28,22 @@ oder „Include steht in einem bedingten Kontext".
 statt eine Einbettung zu verhindern. Das Kompilat ist dadurch an seinen Entstehungsort
 gebunden; `Compiler::withoutMagicConstantResolution()` schaltet das ab.
 
-## Planned
-A concise list of things planned for this project and how it might be used.
+## Geplant
 
-- It should be possible to generate ready-to-use php files via the command line with a command such as ```phppc compile```.
-- The program should automatically generate those files on demand (e.g. by a user triggering it through visiting the page xyz).
-- The program should be lightweight and easy-to-use. To enable on-demand-caching you just throw in a
-  
+Eine kurze Auflistung der für dieses Projekt geplanten Funktionen und ihrer möglichen Verwendung.
+
+- Es sollte möglich sein, über die Befehlszeile mit einem Befehl wie „phppc compile“ einsatzbereite PHP-Dateien zu generieren.
+- Das Programm sollte diese Dateien bei Bedarf automatisch generieren (z. B. wenn ein Benutzer dies durch den Aufruf der Seite „xyz“ auslöst).
+- Das Programm sollte ressourcenschonend und benutzerfreundlich sein. Um das Caching auf Abruf zu aktivieren, fügt man einfach
+
   ```php
-  require_once('[project_dir]/php_precompiler/auto_cache.php');
+  require_once("[project_dir]/php_precompiler/auto_cache.php");
   ```
-  somewhere near the top of your project and it automatically does its job with no further configuration (**!!! highly unlikely !!!**).
 
-This project will essentially be a more primitive form of caching (I believe), so it will be inferior to its "competitors".
+irgendwo am Anfang des Projekts ein, und es erledigt seine Aufgabe automatisch ohne weitere Konfiguration (!!! höchst unwahrscheinlich !!!).
+
+Dieses Projekt wird im Wesentlichen eine primitivere Form des Cachings sein (glaube ich), sodass es seinen „Konkurrenten“ unterlegen sein wird.
 
 ### Version 2
-Could be a more robust software programmed in C/C++ and feature some advancements over the PHP version.
+
+Könnte eine robustere, in C/C++ programmierte Software sein und einige Verbesserungen gegenüber der PHP-Version bieten.
