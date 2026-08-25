@@ -17,10 +17,7 @@ $container->set( FileSanitizer::class, fn() => new FileSanitizer() );
 
 $container->set( FileHandler::class, fn() => new FileHandler() );
 
-$container->set( FileAnalyzer::class, fn( Container $c ) => new FileAnalyzer(
-    $c->get( FileHandler::class ),
-    $c->get( FileSanitizer::class )
-) );
+$container->set( FileAnalyzer::class, fn( Container $c ) => new FileAnalyzer() );
 
 $container->set( FileFactory::class, fn( Container $c ) => new FileFactory(
     $c->get( FileHandler::class ),
@@ -30,8 +27,6 @@ $container->set( FileFactory::class, fn( Container $c ) => new FileFactory(
 
 $container->set( FileRepository::class, fn( Container $c ) => new FileRepository(
     $c->get( FileHandler::class ),
-    $c->get( FileAnalyzer::class ),
-    $c->get( FileSanitizer::class ),
     $c->get( FileFactory::class )
 ) );
 
