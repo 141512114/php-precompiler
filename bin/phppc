@@ -15,6 +15,7 @@ use General\Analysis\IncludeGraph;
 use General\Analysis\InlineSafetyChecker;
 use General\Analysis\TokenScanner;
 use General\Compile\Compiler;
+use General\Compile\CompileStatus;
 
 $autoload = __DIR__ . '/../vendor/autoload.php';
 
@@ -86,8 +87,9 @@ function commandAnalyze( string $path ): int
         echo C_YELL . "Fehlend:  " . implode( ', ', $graph->getMissing() ) . C_RESET . "\n";
     }
 
-    $safe = 0;
-    $unsafe = 0;
+    $safe     = 0;
+    $unsafe   = 0;
+    $problems = 0;
 
     foreach ( $graph->getAllIncludes() as $file => $includes ) {
 
@@ -103,30 +105,40 @@ function commandAnalyze( string $path ): int
             // absoluter Pfad. Für die Anzeige kürzen wir ihn wieder ein.
             $expr = shorten( $include->getPathExpression()?->getRawExpression() ?? '?', $root );
 
+            // Drei Stufen statt zwei: Ein belassenes Include ist eine
+            // Entscheidung, kein Fehler. Rot bleibt echten Problemen vorbehalten
+            // — sonst liest sich eine völlig gesunde Analyse wie eine Fehlerliste.
             if ( $report->isSafe() ) {
 
                 $safe++;
-                printf(
-                    "  " . C_GREEN . "✓" . C_RESET . " Zeile %-4d %s %s\n",
-                    $include->getLineNumber(),
-                    $include->getIncludeType()->value,
-                    $expr
-                );
+                $marker = C_GREEN . '✓' . C_RESET;
+
+            } elseif ( $report->hasProblems() ) {
+
+                $problems++;
+                $marker = C_RED . '✗' . C_RESET;
 
             } else {
 
                 $unsafe++;
-                printf(
-                    "  " . C_RED . "✗" . C_RESET . " Zeile %-4d %s %s\n",
-                    $include->getLineNumber(),
-                    $include->getIncludeType()->value,
-                    $expr
-                );
+                $marker = C_DIM . '·' . C_RESET;
 
-                foreach ( $report->getBlockers() as $blocker ) {
-                    echo "      " . C_DIM . "→ $blocker" . C_RESET . "\n";
-                }
+            }
 
+            printf(
+                "  %s Zeile %-4d %s %s\n",
+                $marker,
+                $include->getLineNumber(),
+                $include->getIncludeType()->value,
+                $expr
+            );
+
+            foreach ( $report->getProblems() as $problem ) {
+                echo "      " . C_RED . "→ $problem" . C_RESET . "\n";
+            }
+
+            foreach ( $report->getBlockers() as $blocker ) {
+                echo "      " . C_DIM . "→ $blocker" . C_RESET . "\n";
             }
 
             foreach ( $report->getWarnings() as $warning ) {
@@ -138,13 +150,27 @@ function commandAnalyze( string $path ): int
     }
 
     echo "\n" . C_DIM . str_repeat( '─', 72 ) . C_RESET . "\n";
+
     printf(
-        C_BOLD . "%d einbettbar" . C_RESET . ", " . C_BOLD . "%d blockiert" . C_RESET . "\n\n",
+        C_GREEN . "%d einbettbar" . C_RESET . ", " . C_DIM . "%d belassen" . C_RESET,
         $safe,
         $unsafe
     );
 
-    return 0;
+    echo $problems > 0
+        ? ', ' . C_RED . "$problems Problem(e)" . C_RESET . "\n"
+        : "\n";
+
+    if ( $unsafe > 0 && $problems === 0 ) {
+        echo C_DIM . "Belassene Includes sind kein Fehler — sie bleiben als "
+            . "include/require stehen und laufen wie zuvor.\n" . C_RESET;
+    }
+
+    echo "\n";
+
+    // Exit-Code 0, solange nichts tatsächlich kaputt ist. Belassene Includes
+    // dürfen kein CI-Skript rot färben.
+    return $problems > 0 ? 1 : 0;
 }
 
 /**
@@ -154,12 +180,15 @@ function commandCompile( string $path, ?string $target ): int
 {
     $result = ( new Compiler() )->compile( $path );
 
-    if ( !$result->isSyntacticallyValid() ) {
+    // Kein Abbruch mehr: Der Compiler fällt bei einem ungültigen Kompilat
+    // selbst auf die unveränderte Quelle zurück. Wir melden nur, was passiert ist.
+    if ( $result->getStatus()->needsAttention() ) {
 
-        fwrite( STDERR, C_RED . "Abbruch: das Ergebnis ist syntaktisch ungültig.\n" . C_RESET );
-        fwrite( STDERR, "Das ist ein Fehler im Precompiler, nicht in deinem Code.\n" );
+        fwrite( STDERR, C_YELL . "Hinweis: " . $result->getStatus()->describe() . C_RESET . "\n" );
 
-        return 1;
+        if ( $result->getFailureReason() !== NULL ) {
+            fwrite( STDERR, C_DIM . "  " . $result->getFailureReason() . C_RESET . "\n" );
+        }
 
     }
 
@@ -183,14 +212,15 @@ function commandCompile( string $path, ?string $target ): int
     }
 
     fwrite( STDERR, sprintf(
-        C_GREEN . "✓" . C_RESET . " %s geschrieben — %d Datei(en), %d eingebettet, %d belassen\n",
+        C_GREEN . "✓" . C_RESET . " %s geschrieben — %s, %d Datei(en), %d eingebettet, %d belassen\n",
         $target,
+        $result->getStatus()->describe(),
         count( $result->getDependencies() ),
         count( $result->getInlined() ),
         count( $result->getSkipped() )
     ) );
 
-    return 0;
+    return $result->getStatus() === CompileStatus::SOURCE_INVALID ? 1 : 0;
 }
 
 function relative( string $path, string $root ): string

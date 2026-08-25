@@ -6,6 +6,7 @@ use General\Analysis\FileFacts;
 use General\Analysis\SourceRepository;
 use General\Compile\Compiler;
 use General\Compile\CompileResult;
+use General\Compile\CompileStatus;
 use General\File\Include\FileInclude;
 
 /**
@@ -65,8 +66,12 @@ class FileAnalyzer
 
         $result = $this->compiler->compile( $path );
 
-        // Nichts ausliefern, was PHP nicht parsen kann
-        if ( !$result->isSyntacticallyValid() ) return FALSE;
+        // Nicht eingebettete Includes sind kein Fehlschlag — das Ergebnis wird
+        // ganz normal zurückgegeben. Selbst ein ungültiges Kompilat führt nicht
+        // hierher: der Compiler fällt dann intern auf die unveränderte Quelle
+        // zurück. FALSE bleibt allein dem Fall vorbehalten, dass schon die
+        // Quelldatei nicht parsebar ist — da gibt es nichts auszuliefern.
+        if ( $result->getStatus() === CompileStatus::SOURCE_INVALID ) return FALSE;
 
         return $result->getContent();
     }

@@ -62,7 +62,43 @@ class Compiler
 
         $result->setContent( $content );
 
+        $this->ensureUsableResult( $result, $graph );
+
         return $result;
+    }
+
+    /**
+     * Stellt sicher, dass am Ende etwas Brauchbares herauskommt.
+     *
+     * Ein nicht eingebettetes Include ist eine Entscheidung, kein Fehler — der
+     * Lauf geht darüber ohne Aufhebens hinweg. Wirklich schiefgehen kann nur
+     * eines: dass das zusammengesetzte Ergebnis nicht mehr parsebar ist. Das
+     * wäre ein Fehler im Precompiler.
+     *
+     * Auch dann wird nicht abgebrochen. Stattdessen fällt der Lauf auf die
+     * unveränderte Quelle zurück. Der Precompiler ist damit im schlimmsten Fall
+     * wirkungslos — aber nie schädlich. Und das Ergebnis bleibt cachebar, denn
+     * ein nicht gecachter Fehlschlag würde bei *jedem* Request erneut versucht
+     * und die Seite dauerhaft verlangsamen.
+     */
+    private function ensureUsableResult( CompileResult $result, IncludeGraph $graph ): void
+    {
+        if ( $result->isSyntacticallyValid() ) return;
+
+        $reason = $result->getParseError() ?? 'unbekannter Parse-Fehler';
+
+        $original = $graph->getSource( $graph->getRootPath() )?->getSource();
+
+        // Sollte selbst die aufbereitete Quelle nicht verfügbar sein, bleibt
+        // nur der rohe Dateiinhalt.
+        if ( $original === NULL ) {
+
+            $raw      = @file_get_contents( $graph->getRootPath() );
+            $original = $raw === FALSE ? '' : $raw;
+
+        }
+
+        $result->fallBackToSource( $original, $reason );
     }
 
     /**

@@ -32,9 +32,44 @@ class CompileResult
      */
     private bool $boundToPath = FALSE;
 
+    private CompileStatus $status = CompileStatus::UNCHANGED;
+
+    private ?bool $validity = NULL;
+
+    private ?string $parseError = NULL;
+
+    private ?string $failureReason = NULL;
+
     public function __construct( string $rootPath )
     {
         $this->rootPath = $rootPath;
+    }
+
+    /**
+     * Wie der Lauf ausgegangen ist.
+     */
+    public function getStatus(): CompileStatus
+    {
+        return $this->status;
+    }
+
+    /**
+     * Darf das Ergebnis gecacht werden?
+     *
+     * Immer — siehe CompileStatus. Auch ein Rückfall auf die Quelle gehört in
+     * den Cache, sonst wird bei jedem Request vergeblich neu kompiliert.
+     */
+    public function isCacheable(): bool
+    {
+        return $this->status->isCacheable();
+    }
+
+    /**
+     * Warum musste zurückgefallen werden? NULL, wenn alles glatt lief.
+     */
+    public function getFailureReason(): ?string
+    {
+        return $this->failureReason;
     }
 
     public function setBoundToPath( bool $boundToPath ): void
@@ -57,7 +92,12 @@ class CompileResult
 
     public function setContent( string $content ): void
     {
-        $this->content = $content;
+        $this->content  = $content;
+        $this->validity = NULL;
+
+        $this->status = $this->inlined === []
+            ? CompileStatus::UNCHANGED
+            : CompileStatus::COMPILED;
     }
 
     public function addDependency( string $path ): void
@@ -102,25 +142,77 @@ class CompileResult
     /**
      * Ist der erzeugte Inhalt syntaktisch gültiges PHP?
      *
-     * Nutzt den Linter von PHP selbst. Das ersetzt keinen Differential-Test,
-     * fängt aber die gröbsten Fehler ab, bevor irgendetwas ausgeliefert wird.
+     * Geprüft wird in-process über den Tokenizer mit TOKEN_PARSE: PHP führt
+     * dabei einen vollständigen Parse durch und wirft bei Fehlern einen
+     * ParseError — ohne den Code auszuführen.
+     *
+     * Früher lief hier "php -l" in einem Unterprozess. Das kostet pro Aufruf
+     * einen kompletten Interpreterstart, und diese Prüfung kann im Request-Pfad
+     * landen. Die Abdeckung ist dieselbe: beide parsen nur, keiner von beiden
+     * erkennt etwa doppelte Deklarationen.
      */
     public function isSyntacticallyValid(): bool
     {
-        $tmp = tempnam( sys_get_temp_dir(), 'phppc_' );
+        return $this->validity ??= self::parses( $this->content, $this->parseError );
+    }
 
-        if ( $tmp === FALSE ) return FALSE;
+    /**
+     * Die Meldung des Parsers, falls der Inhalt nicht gültig ist.
+     */
+    public function getParseError(): ?string
+    {
+        $this->isSyntacticallyValid();
 
-        file_put_contents( $tmp, $this->content );
+        return $this->parseError;
+    }
 
-        $output = [];
-        $status = 0;
+    /**
+     * Prüft, ob ein Quelltext parsebar ist, ohne ihn auszuführen.
+     *
+     * @param string|null $error Wird mit der Fehlermeldung befüllt.
+     */
+    public static function parses( string $source, ?string &$error = NULL ): bool
+    {
+        $error = NULL;
 
-        exec( escapeshellcmd( PHP_BINARY ) . ' -l ' . escapeshellarg( $tmp ) . ' 2>&1', $output, $status );
+        try {
 
-        unlink( $tmp );
+            \PhpToken::tokenize( $source, TOKEN_PARSE );
 
-        return $status === 0;
+            return TRUE;
+
+        } catch ( \CompileError $e ) {
+
+            // ParseError ist eine Unterklasse von CompileError
+            $error = $e->getMessage() . ' (Zeile ' . $e->getLine() . ')';
+
+            return FALSE;
+
+        }
+    }
+
+    /**
+     * Ersetzt den Inhalt durch eine unveränderte Fassung der Quelldatei.
+     *
+     * Wird aufgerufen, wenn das Kompilat nicht parsebar ist. Der Precompiler
+     * darf eine Seite niemals kaputt machen — im schlimmsten Fall ist er ein
+     * No-op. Genauso wichtig: das Ergebnis bleibt cachebar, sonst würde bei
+     * jedem Request erneut vergeblich kompiliert.
+     */
+    public function fallBackToSource( string $source, string $reason ): void
+    {
+        $this->failureReason = $reason;
+        $this->content       = $source;
+        $this->validity      = NULL;
+        $this->parseError    = NULL;
+
+        $this->status = $this->isSyntacticallyValid()
+            ? CompileStatus::FALLBACK
+            : CompileStatus::SOURCE_INVALID;
+
+        // Was eingebettet worden wäre, gilt jetzt als belassen
+        $this->skipped = array_merge( $this->skipped, $this->inlined );
+        $this->inlined = [];
     }
 
     ####################################

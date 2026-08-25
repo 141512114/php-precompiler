@@ -131,33 +131,42 @@ $currentPath = $currentFile->getPath();
                             $compileResult = $analyzer->compile( $currentPath );
                             $content       = $compileResult->getContent();
 
-                            // Nichts ausliefern oder cachen, was PHP nicht parsen kann
-                            if ( $compileResult->isSyntacticallyValid() ) {
+                            // Es wird immer gecacht. Ein Include, das nicht
+                            // eingebettet werden konnte, ist eine Entscheidung
+                            // und kein Fehler — und selbst ein Rückfall auf die
+                            // unveränderte Quelle gehört in den Cache, sonst
+                            // würde bei jedem Request vergeblich neu kompiliert.
+                            $_CACHE->set( $currentPath, $content, $compileResult->buildManifest() );
 
-                                $_CACHE->set( $currentPath, $content, $compileResult->buildManifest() );
+                            printf(
+                                    '<p class="text-warning mb-1">Neu kompiliert (%s): %d Datei(en), %d eingebettet, %d belassen.</p>',
+                                    htmlspecialchars( $compileResult->getStatus()->describe() ),
+                                    count( $compileResult->getDependencies() ),
+                                    count( $compileResult->getInlined() ),
+                                    count( $compileResult->getSkipped() )
+                            );
+
+                            if ( $compileResult->getFailureReason() !== NULL ) {
 
                                 printf(
-                                        '<p class="text-warning">Neu kompiliert: %d Datei(en), %d eingebettet, %d bewusst belassen.</p>',
-                                        count( $compileResult->getDependencies() ),
-                                        count( $compileResult->getInlined() ),
-                                        count( $compileResult->getSkipped() )
+                                        '<p class="text-danger m-0 small">%s</p>',
+                                        htmlspecialchars( $compileResult->getFailureReason() )
                                 );
-
-                            } else {
-
-                                echo '<p class="text-danger">Kompilat ist syntaktisch ungültig — nicht gecacht.</p>';
-                                $content = FALSE;
 
                             }
 
-                            // Begründung für jedes nicht eingebettete Include
+                            // Belassene Includes: der Normalfall, deshalb dezent.
+                            // Echte Probleme werden davon abgehoben.
                             foreach ( $compileResult->getSkipped() as $skipped ) {
 
+                                $report = $skipped[ 'report' ];
+
                                 printf(
-                                        '<p class="m-0 small text-muted">%s:%d &rarr; %s</p>',
+                                        '<p class="m-0 small %s">%s:%d &rarr; %s</p>',
+                                        $report->hasProblems() ? 'text-danger' : 'text-muted',
                                         htmlspecialchars( basename( $skipped[ 'file' ] ) ),
                                         $skipped[ 'include' ]->getLineNumber(),
-                                        htmlspecialchars( implode( ' ', $skipped[ 'report' ]->getBlockers() ) )
+                                        htmlspecialchars( implode( ' ', $report->getReasons() ) )
                                 );
 
                             }

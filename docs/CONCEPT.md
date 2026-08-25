@@ -215,8 +215,60 @@ eingesetzt und der umgebende PHP-Kontext sauber geschlossen und wieder geöffnet
 
 Damit sind gemischte HTML/PHP-Dateien kein Sonderfall mehr, sondern der Normalfall.
 
+### Ein belassenes Include ist kein Fehler
+
+Die Kriterien oben führen dazu, dass viele Includes stehen bleiben — auf `index.php`
+etwa die Hälfte. Das ist der Normalfall und kein Mangel: Das `include`-Statement
+bleibt unverändert im Kompilat und funktioniert zur Laufzeit exakt wie zuvor.
+
+Daraus folgen drei Regeln:
+
+1. **Der Compiler bricht deswegen nie ab.** Er überspringt das Include, protokolliert
+   den Grund und macht weiter.
+2. **Das Caching setzt deswegen nie aus.** Ein nicht gecachtes Ergebnis würde bei
+   *jedem* Request neu berechnet — der Precompiler machte die Seite dann langsamer
+   statt schneller.
+3. **Die Ausgabe stellt es nicht wie einen Fehler dar.** Rot ist echten Problemen
+   vorbehalten, sonst liest sich eine völlig gesunde Analyse wie eine Fehlerliste.
+
+Der Bericht trennt deshalb zwei Arten von Gründen:
+
+| Art | Bedeutung | Beispiele |
+|---|---|---|
+| **Blocker** | Entscheidung. Alles in Ordnung. | steht in einer Funktion, bedingter Kontext, Top-Level-`return`, dynamischer Pfad |
+| **Problem** | Da stimmt etwas nicht. | Zieldatei fehlt oder ist unlesbar, Include-Zyklus |
+
+Ein Problem ist auch ohne Precompiler eines: eine fehlende Include-Datei lässt die
+Seite zur Laufzeit ohnehin sterben. Nur diese Kategorie rechtfertigt eine Meldung —
+und nur sie färbt den Exit-Code von `phppc analyze`.
+
+### Der Rückfall: im schlimmsten Fall wirkungslos, nie schädlich
+
+Genau ein Fall geht wirklich schief: Das zusammengesetzte Ergebnis lässt sich nicht
+mehr parsen. Das wäre ein Fehler im Precompiler selbst.
+
+Auch dann wird nicht abgebrochen. Der Lauf fällt auf die unveränderte Quelle zurück,
+meldet den Parse-Fehler — und das Ergebnis bleibt cachebar. Der Precompiler ist damit
+im schlimmsten Fall ein No-op.
+
+| Status | Bedeutung | Cachebar |
+|---|---|---|
+| `COMPILED` | mindestens ein Include eingebettet, Ergebnis gültig | ja |
+| `UNCHANGED` | nichts war sicher einbettbar | ja |
+| `FALLBACK` | Kompilat war ungültig → Rückfall auf die Quelle | ja |
+| `SOURCE_INVALID` | schon die Quelldatei parst nicht | ja |
+
+Dass die letzte Spalte durchgehend „ja" lautet, ist Absicht und der ganze Punkt
+dieser Tabelle.
+
 ### Verifikation
 
+- **Syntaxprüfung** des Ergebnisses vor jeder Auslieferung, in-process über
+  `PhpToken::tokenize($source, TOKEN_PARSE)`. PHP parst dabei vollständig und wirft
+  bei Fehlern einen `ParseError`, ohne den Code auszuführen — im Gegensatz zu
+  `php -l` ohne Unterprozess, was zählt, sobald die Prüfung im Request-Pfad landet.
+  Die Abdeckung ist dieselbe: beide parsen nur und erkennen etwa keine doppelten
+  Deklarationen.
 - **Differential Testing** ist der einzige Test, der wirklich zählt:
   Original ausführen → kompiliert ausführen → Output byte-genau vergleichen.
   Zusätzlich verglichen werden: Exit-Code, ausgelöste Fehler/Warnungen, Header.

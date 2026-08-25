@@ -31,6 +31,7 @@ class InlineSafetyChecker
     {
         $blockers = [];
         $warnings = [];
+        $problems = [];
 
         // ---- 1. Pfad muss statisch auswertbar sein ----
 
@@ -56,9 +57,11 @@ class InlineSafetyChecker
 
         if ( $target === NULL ) {
 
-            $blockers[] = "Zieldatei nicht auffindbar: {$include->getPath()}";
+            // Ein echtes Problem: Diese Datei fehlt auch zur Laufzeit, das
+            // include wird dann fatal — unabhaengig vom Precompiler.
+            $problems[] = "Zieldatei nicht auffindbar: {$include->getPath()}";
 
-            return new SafetyReport( $blockers, $warnings );
+            return new SafetyReport( $blockers, $warnings, NULL, $problems );
 
         }
 
@@ -66,9 +69,9 @@ class InlineSafetyChecker
 
         if ( $facts === NULL ) {
 
-            $blockers[] = "Zieldatei konnte nicht analysiert werden: $target";
+            $problems[] = "Zieldatei konnte nicht analysiert werden: $target";
 
-            return new SafetyReport( $blockers, $warnings, $target );
+            return new SafetyReport( $blockers, $warnings, $target, $problems );
 
         }
 
@@ -122,7 +125,9 @@ class InlineSafetyChecker
         // ---- 10. Zyklenfreiheit ----
 
         if ( $this->graph->hasCycle( $target ) ) {
-            $blockers[] = 'Zieldatei ist Teil eines Include-Zyklus.';
+            // Ebenfalls ein echtes Problem: ein Include-Zyklus ist auch ohne
+            // Precompiler ein Konstruktionsfehler.
+            $problems[] = 'Zieldatei ist Teil eines Include-Zyklus.';
         }
 
         // ---- Hinweise ohne Blockade ----
@@ -145,7 +150,7 @@ class InlineSafetyChecker
                           . '…) — bei jeder Änderung der Einbindungsstruktur erneut prüfen.';
         }
 
-        return new SafetyReport( $blockers, $warnings, $target );
+        return new SafetyReport( $blockers, $warnings, $target, $problems );
     }
 
     /**
