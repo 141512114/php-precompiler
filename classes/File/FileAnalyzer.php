@@ -2,117 +2,93 @@
 
 namespace General\File;
 
+use General\Analysis\FileFacts;
+use General\Analysis\TokenScanner;
+use General\Compile\Compiler;
+use General\Compile\CompileResult;
 use General\File\Include\FileInclude;
 
 /**
- * Analyzes PHP files for include/require statements and replaces them with their content.
+ * Analysiert PHP-Dateien auf include/require-Statements.
+ *
+ * Diese Klasse ist inzwischen nur noch eine dünne Schicht: Die Analyse liegt im
+ * TokenScanner, das Zusammensetzen im Compiler. Sie bleibt bestehen, damit die
+ * bisherigen Aufrufer (File, FileRepository, index.php) unverändert weiterlaufen.
+ *
+ * Vorher wurde hier mit einem regulären Ausdruck gearbeitet. Das war aus drei
+ * Gründen nicht haltbar: Der Regex fand Includes auch in Kommentaren und Strings,
+ * er kannte den syntaktischen Kontext nicht, und er konnte dynamische Pfade weder
+ * erkennen noch ablehnen.
  */
 class FileAnalyzer
 {
-    private FileHandler   $handler;
-    private FileSanitizer $sanitizer;
+    private TokenScanner $scanner;
+    private Compiler     $compiler;
 
-    public function __construct( FileHandler $handler, FileSanitizer $sanitizer )
+    public function __construct( ?TokenScanner $scanner = NULL, ?Compiler $compiler = NULL )
     {
-        $this->handler   = $handler;
-        $this->sanitizer = $sanitizer;
+        $this->scanner  = $scanner ?? new TokenScanner();
+        $this->compiler = $compiler ?? new Compiler( $this->scanner );
     }
 
     /**
-     * Finds all include/require statements in a given PHP file with their positions.
+     * Findet alle include/require-Statements einer Datei.
      *
-     * @param string $file The path to the PHP file to analyze.
+     * @param string $file Pfad zur Datei, die analysiert werden soll.
      *
-     * @return FileInclude[] An array of include/require information found in the file.
+     * @return FileInclude[] Array mit allen gefundenen Include-Statements. Leeres Array, wenn keine gefunden wurden.
      */
     public function findIncludes( string $file ): array
     {
-        $includes     = [];
-        $fileContents = file_get_contents( $file );
+        $facts = $this->scanner->scanFile( $file );
 
-        if ( $fileContents === FALSE ) return $includes;
-
-        // Regex: matches include/require (optionally _once), optional parentheses,
-        // captures the type, quote character, and file path.
-        $pattern = '/\b((?:include|require)(?:_once)?)\s*\(?\s*(__DIR__|__FILE__|dirname\s*\([^)]+\))?\s*\.?\s*([\'\"])([^\'"]+)\3\s*\)?\s*;/i';
-
-        if ( preg_match_all( $pattern, $fileContents, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) === FALSE ) {
-            return $includes;
-        }
-
-        foreach ( $matches as $match ) {
-
-            $fullMatch   = $match[ 0 ][ 0 ];
-            $startPos    = intval( $match[ 0 ][ 1 ] );
-            $type        = strtolower( $match[ 1 ][ 0 ] );                       // include, require, include_once, require_once
-            $dirConstant = !empty( $match[ 2 ][ 0 ] ) ? $match[ 2 ][ 0 ] : NULL; // __DIR__, __FILE__, etc.
-            $path        = isset( $match[ 4 ][ 0 ] ) ? trim( $match[ 4 ][ 0 ] ) : '';
-
-            if ( empty( $path ) ) continue;
-
-            // Berechne die Zeilennummer
-            $lineNumber = substr_count( substr( $fileContents, 0, $startPos ), "\n" ) + 1;
-
-            $fileInclude = new FileInclude( $type, $path );
-            $fileInclude->setFullMatch( $fullMatch )
-                        ->setDirConstant( $dirConstant )
-                        ->setStart( $startPos )
-                        ->setEnd( $startPos + strlen( $fullMatch ) )
-                        ->setLineNumber( $lineNumber );
-
-            $includes[] = $fileInclude;
-
-        }
-
-        return $includes;
+        return $facts?->getIncludes() ?? [];
     }
 
     /**
-     * Replaces include/require statements with the content of the included files.
+     * Setzt eine Datei mit ihren sicher einbettbaren Includes zusammen.
      *
-     * @param File        $file     The File object representing the PHP file to process.
-     * @param string|null $basePath Optional base path for resolving relative includes.
+     * Anders als früher wird nicht mehr blind jedes Include ersetzt, sondern nur
+     * das, was der InlineSafetyChecker freigibt. Der Rest bleibt unangetastet und
+     * funktioniert zur Laufzeit wie zuvor.
      *
-     * @return string|false The modified file content, or false on failure.
+     * @param File        $file     Die zu verarbeitende Datei.
+     * @param string|null $basePath Optionaler Basis-Pfad, der für relative Includes als Ausgangspunkt dient.
+     *
+     * @return string|false Der zusammengesetzte Inhalt, oder FALSE bei einem Fehler.
      */
     public function replaceIncludesWithContent( File $file, ?string $basePath = NULL ): string|false
     {
         $path = $file->getPath();
 
-        $fileContents = file_get_contents( $path );
+        if ( !is_file( $path ) ) return FALSE;
 
-        if ( $fileContents === FALSE ) return FALSE;
+        $result = $this->compiler->compile( $path );
 
-        $basePath = $basePath ?? dirname( $path );
-        $includes = $this->findIncludes( $path );
+        // Nichts ausliefern, was PHP nicht parsen kann
+        if ( !$result->isSyntacticallyValid() ) return FALSE;
 
-        // Von hinten nach vorne ersetzen, um Positionsverschiebungen zu vermeiden
-        $includes = array_reverse( $includes );
+        return $result->getContent();
+    }
 
-        foreach ( $includes as $include ) {
+    /**
+     * Liefert das vollständige Analyse-Ergebnis einer Datei.
+     *
+     * @param string $file Pfad zur Datei, die analysiert werden soll.
+     *
+     * @return FileFacts|null NULL, wenn die Datei nicht existiert oder nicht analysiert werden konnte.
+     */
+    public function scan( string $file ): ?FileFacts
+    {
+        return $this->scanner->scanFile( $file );
+    }
 
-            $includePath = $this->handler->resolveIncludePath( $include, $basePath );
-
-            if ( $includePath === NULL || !is_readable( $includePath ) ) continue;
-
-            $includeContent = file_get_contents( $includePath );
-
-            if ( $includeContent === FALSE ) continue;
-
-            // Bereite den Inhalt für den Merge vor
-            $includeContent = $this->sanitizer->prepareForMerge( $includeContent );
-
-            // Ersetze das Include-Statement mit dem Dateiinhalt
-            $fileContents = substr_replace(
-                $fileContents,
-                $includeContent,
-                $include->getStart(),
-                $include->getEnd() - $include->getStart()
-            );
-
-        }
-
-        // Abschließend: Mehrfache Leerzeilen im gesamten Dokument reduzieren
-        return $this->sanitizer->reduceBlankLines( $fileContents );
+    /**
+     * Kompiliert eine Datei und liefert das ausführliche Ergebnis
+     * inklusive Protokoll darüber, was eingebettet wurde und was nicht.
+     */
+    public function compile( string $file ): CompileResult
+    {
+        return $this->compiler->compile( $file );
     }
 }

@@ -42,7 +42,19 @@ class FileCache
     }
 
     /**
+     * Pfad zur Manifest-Datei eines Cache-Eintrags.
+     */
+    private function getManifestPath( string $filePath ): string
+    {
+        return $this->cacheDirectory . '/' . $this->getCacheKey( $filePath ) . '.manifest.json';
+    }
+
+    /**
      * Checks if a valid cache exists for the given file path.
+     *
+     * Ein kompilierter Eintrag besteht aus mehreren Quelldateien. Es genügt daher
+     * nicht, die mtime der Hauptdatei zu prüfen — ändert sich ein Include, bliebe
+     * das sonst unbemerkt und der Cache lieferte veralteten Code aus.
      *
      * @param string $filePath The path of the file to check for cached data.
      *
@@ -62,7 +74,12 @@ class FileCache
             return FALSE;
         }
 
-        // Prüfe, ob die Originaldatei neuer ist als der Cache
+        // Liegt ein Manifest vor, ist es maßgeblich: jede beteiligte Datei zählt
+        $manifest = $this->readManifest( $filePath );
+
+        if ( $manifest !== NULL ) return $this->manifestIsCurrent( $manifest );
+
+        // Ohne Manifest bleibt nur die alte, unzureichende mtime-Prüfung
         $originalTime = filemtime( $filePath );
         if ( $originalTime !== FALSE && $originalTime > $cacheTime ) {
             return FALSE;
@@ -72,26 +89,97 @@ class FileCache
     }
 
     /**
-     * Stores the provided content in the cache for the given file path.
+     * Speichert den kompilierten Inhalt und optional ein Manifest der beteiligten Dateien.
      *
-     * @param string $filePath The path of the file to be cached.
-     * @param string $content  The content to be stored in the cache.
+     * @param string                $filePath
+     * @param string                $content
+     * @param array<string, string> $manifest Beteiligte Dateien als Pfad => Inhalts-Hash.
      *
      * @return bool
      */
-    public function set( string $filePath, string $content ): bool
+    public function set( string $filePath, string $content, array $manifest = [] ): bool
     {
         $cachePath = $this->getCachePath( $filePath );
-        return file_put_contents( $cachePath, $content ) !== FALSE;
+
+        if ( !$this->writeAtomic( $cachePath, $content ) ) return FALSE;
+
+        if ( $manifest === [] ) {
+
+            // Ein altes Manifest darf nicht stehen bleiben, sonst wird der neue
+            // Eintrag gegen die falschen Dateien geprüft.
+            @unlink( $this->getManifestPath( $filePath ) );
+
+            return TRUE;
+
+        }
+
+        return $this->writeAtomic(
+            $this->getManifestPath( $filePath ),
+            json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES )
+        );
     }
 
     /**
-     * Retrieves the content of a cached file based on the provided file path.
+     * Schreibt eine Datei atomar.
      *
-     * @param string $filePath The path of the file to retrieve from the cache.
-     *
-     * @return string|false The content of the cached file as a string, or false if the file does not exist in the cache.
+     * Ohne rename() könnte ein paralleler Request halbfertigen Code lesen und
+     * ausführen — bei einem Werkzeug, das PHP-Dateien erzeugt, wäre das fatal.
      */
+    private function writeAtomic( string $path, string $content ): bool
+    {
+        $temporary = $path . '.tmp' . getmypid();
+
+        if ( file_put_contents( $temporary, $content ) === FALSE ) return FALSE;
+
+        if ( !rename( $temporary, $path ) ) {
+
+            @unlink( $temporary );
+
+            return FALSE;
+
+        }
+
+        return TRUE;
+    }
+
+    /**
+     * Liest das Manifest eines Cache-Eintrags.
+     *
+     * @return array<string, string>|null
+     */
+    private function readManifest( string $filePath ): ?array
+    {
+        $manifestPath = $this->getManifestPath( $filePath );
+
+        if ( !file_exists( $manifestPath ) ) return NULL;
+
+        $raw = file_get_contents( $manifestPath );
+
+        if ( $raw === FALSE ) return NULL;
+
+        $decoded = json_decode( $raw, TRUE );
+
+        return is_array( $decoded ) ? $decoded : NULL;
+    }
+
+    /**
+     * Ist jede Datei des Manifests noch unverändert?
+     *
+     * @param array<string, string> $manifest
+     */
+    private function manifestIsCurrent( array $manifest ): bool
+    {
+        foreach ( $manifest as $path => $expectedHash ) {
+
+            if ( !is_file( $path ) ) return FALSE;
+
+            if ( @md5_file( $path ) !== $expectedHash ) return FALSE;
+
+        }
+
+        return TRUE;
+    }
+
     public function get( string $filePath ): string|false
     {
         if ( !$this->has( $filePath ) ) return FALSE;
@@ -100,9 +188,9 @@ class FileCache
     }
 
     /**
-     * Deletes the cache file associated with the provided file path.
+     * Löscht den Cache-Eintrag für die angegebene Datei, falls vorhanden.
      *
-     * @param string $filePath The path of the file whose associated cache is to be deleted.
+     * @param string $filePath Der Pfad der Datei, deren Cache-Eintrag gelöscht werden soll.
      *
      * @return bool
      */
@@ -110,20 +198,22 @@ class FileCache
     {
         $cachePath = $this->getCachePath( $filePath );
 
+        @unlink( $this->getManifestPath( $filePath ) );
+
         if ( file_exists( $cachePath ) ) return unlink( $cachePath );
 
         return TRUE;
     }
 
     /**
-     * Clears all cached files in the cache directory with a .txt extension.
+     * Löscht alle Cache-Einträge im Cache-Verzeichnis.
      *
-     * @return int The number of files successfully removed from the cache directory.
+     * @return int Die Anzahl der erfolgreich gelöschten Cache-Dateien.
      */
     public function clear(): int
     {
         $count = 0;
-        $files = glob( $this->cacheDirectory . '/*.txt' );
+        $files = glob( $this->cacheDirectory . '/*.{txt,manifest.json}', GLOB_BRACE );
 
         if ( $files === FALSE ) return 0;
 

@@ -14,7 +14,7 @@ container rm -f "$CONTAINER" 2>/dev/null || true
 echo "Starting container..."
 container run -d \
   --name "$CONTAINER" \
-  --publish 80:80 \
+  --publish 127.0.0.1:8080:80 \
   --volume "$PROJECT_DIR:/var/www/html" \
   "$IMAGE"
 

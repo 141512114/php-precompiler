@@ -7,28 +7,15 @@ use RuntimeException;
 
 class FileRepository
 {
-    private FileHandler  $handler;
-    private FileAnalyzer $analyzer;
-    private FileSanitizer $sanitizer;
-    private FileFactory  $factory;
+    private FileHandler $handler;
+    private FileFactory $factory;
 
-    public function __construct(
-        FileHandler  $handler,
-        FileAnalyzer $analyzer,
-        FileSanitizer $sanitizer,
-        FileFactory  $factory
-    ) {
-        $this->handler  = $handler;
-        $this->analyzer = $analyzer;
-        $this->sanitizer = $sanitizer;
-        $this->factory  = $factory;
+    public function __construct( FileHandler $handler, FileFactory $factory )
+    {
+        $this->handler = $handler;
+        $this->factory = $factory;
     }
 
-    /**
-     * Retrieve all included files and return them as a list of File objects.
-     *
-     * @return File[]
-     */
     public function getAllIncludedFiles(): array
     {
         $filesFound = get_included_files();
@@ -39,18 +26,13 @@ class FileRepository
         return $returnFiles;
     }
 
-    /**
-     * Retrieves a file by its path.
-     *
-     * @param string $filePath
-     *
-     * @return File
-     */
     public function getFileByPath( string $filePath ): File
     {
         $absolutePath = $this->handler->resolvePath( $filePath );
 
-        if ( $absolutePath === FALSE ) {
+        // resolvePath() liefert NULL, nicht FALSE — die frühere Prüfung auf FALSE
+        // hat nie gegriffen und stattdessen einen TypeError in createFile() erzeugt.
+        if ( $absolutePath === NULL ) {
             throw new RuntimeException( "File not found: $filePath" );
         }
 
@@ -58,13 +40,13 @@ class FileRepository
     }
 
     /**
-     * Retrieves a File object from a FileInclude.
+     * Erhält ein File-Objekt aus einem Include-Objekt. Das Include-Objekt enthält den relativen Pfad, der aufgelöst werden muss.
      *
-     * @param FileInclude $include  The include to resolve.
-     * @param string|null $basePath Optional base path for resolving relative paths.
+     * @param FileInclude $include  Das Include-Objekt, das den Pfad zur Datei enthält.
+     * @param string|null $basePath Der Basis-Pfad, von dem aus der relative Pfad aufgelöst werden soll. Wenn NULL, wird der aktuelle Arbeitsverzeichnis-Pfad verwendet.
      *
-     * @return File
-     * @throws RuntimeException If the included file cannot be found.
+     * @return File Die gefundene Datei.
+     * @throws RuntimeException
      */
     public function getFileFromInclude( FileInclude $include, ?string $basePath = NULL ): File
     {
@@ -78,11 +60,13 @@ class FileRepository
     }
 
     /**
-     * Retrieves File objects for all includes in a given file.
+     * Erhält alle File-Objekte aus den Includes der gegebenen Datei.
      *
-     * @param File $file The file to analyze for includes.
+     * @param File $file
      *
-     * @return File[] Array of File objects for each valid include.
+     * @return File[] Eine Liste der gefundenen Dateien.
+     * @throws RuntimeException
+     * @uses self::getFileFromInclude()
      */
     public function getFilesFromIncludes( File $file ): array
     {
@@ -107,11 +91,6 @@ class FileRepository
         return $files;
     }
 
-    /**
-     * Retrieves the current open file and returns it as a File object.
-     *
-     * @return File
-     */
     public function getCurrentFile(): File
     {
         return $this->getFileByPath( $_SERVER[ 'SCRIPT_FILENAME' ] );

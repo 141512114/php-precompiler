@@ -5,6 +5,26 @@ Its primary goal is to serve as a testing ground for personal development and to
 
 Over time, the project may evolve as insights and challenges emerge.
 
+## Stand
+
+Das Konzept ist in [`docs/CONCEPT.md`](docs/CONCEPT.md) festgehalten — inklusive der
+Begründung, warum reines Zusammenführen von Dateien in einer Welt mit OPcache kaum
+etwas bringt, und wo der Hebel stattdessen liegt.
+
+Die Analyse arbeitet über den PHP-Tokenizer statt über reguläre Ausdrücke und kommt
+ohne externe Abhängigkeiten aus. Eingebettet wird nur, was nachweislich
+semantik-erhaltend ist; alles andere bleibt unangetastet.
+
+```bash
+php bin/phppc analyze index.php    # Include-Graph und Sicherheitsbewertung
+php bin/phppc compile index.php    # Kompilieren (Ausgabe nach stdout)
+php tests/run.php                  # Testsuite
+```
+
+Der Analyse-Befehl begründet für jedes Include einzeln, warum es eingebettet werden
+darf oder eben nicht — zum Beispiel „Zieldatei enthält ein return auf oberster Ebene"
+oder „Include steht in einem bedingten Kontext".
+
 ## Planned
 A concise list of things planned for this project and how it might be used.
 

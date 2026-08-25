@@ -5,18 +5,8 @@ namespace General\File;
 use General\File\Include\FileInclude;
 use RuntimeException;
 
-/**
- * Handles file operations, including resolving paths, reading files, and sanitizing content.
- */
 class FileHandler
 {
-    /**
-     * Resolves a path to its absolute form.
-     *
-     * @param string $path The path to resolve.
-     *
-     * @return string|null The absolute path, or null if not found.
-     */
     public function resolvePath( string $path ): ?string
     {
         $realPath = realpath( $path );
@@ -24,35 +14,27 @@ class FileHandler
         return ( $realPath !== FALSE && is_file( $realPath ) ) ? $realPath : NULL;
     }
 
-    /**
-     * Resolves a relative include path to an absolute path.
-     *
-     * @param FileInclude $fileInclude The include to resolve.
-     * @param string|null $basePath    The base path for relative resolution.
-     *
-     * @return string|null The resolved absolute path, or null if not found.
-     */
     public function resolveIncludePath( FileInclude $fileInclude, ?string $basePath = NULL ): ?string
     {
         $includePath = $fileInclude->getPath();
 
-        if ( $includePath === NULL ) {
-            throw new RuntimeException( 'FileInclude has no path set.' );
-        }
+        // Dynamische Pfade sind zur Compile-Zeit nicht bekannt — das ist kein
+        // Fehler, sondern eine legitime Eigenschaft des analysierten Codes.
+        if ( $includePath === NULL || $includePath === '' ) return NULL;
 
-        // Wenn __DIR__ verwendet wird, ist der Pfad relativ zum basePath,
-        // auch wenn er mit "/" beginnt
-        if ( !empty( $fileInclude->getDirConstant() ) && $basePath !== NULL ) {
+        // Der TokenScanner hat __DIR__ und __FILE__ bereits gegen die
+        // Ursprungsdatei aufgelöst; der Pfad ist dann schon absolut.
+        if ( $this->isAbsolutePath( $includePath ) ) return $this->resolvePath( $includePath );
 
-            // Führenden Slash entfernen, da basePath bereits das Verzeichnis ist
-            $includePath = ltrim( $includePath, '/' );
-            $resolved    = $this->resolvePath( $basePath . DIRECTORY_SEPARATOR . $includePath );
+        // Relativ zum Verzeichnis der Datei, in der das Include steht
+        $ownerPath = $fileInclude->getOwnerPath();
+
+        if ( $ownerPath !== NULL ) {
+
+            $resolved = $this->resolvePath( dirname( $ownerPath ) . DIRECTORY_SEPARATOR . $includePath );
             if ( $resolved !== NULL ) return $resolved;
 
         }
-
-        // Echter absoluter Pfad (ohne __DIR__)
-        if ( $this->isAbsolutePath( $includePath ) ) return $this->resolvePath( $includePath );
 
         // Relativen Pfad auflösen
         if ( $basePath !== NULL ) {
@@ -68,13 +50,6 @@ class FileHandler
         return ( $resolvedPath !== FALSE ) ? $resolvedPath : NULL;
     }
 
-    /**
-     * Checks if a path is absolute.
-     *
-     * @param string $path The path to check.
-     *
-     * @return bool True if the path is absolute.
-     */
     public function isAbsolutePath( string $path ): bool
     {
         // Windows absolute path (z.B. C:\)
@@ -82,22 +57,9 @@ class FileHandler
             return TRUE;
         }
 
-        // Unix: Nur absolute wenn / UND die Datei existiert
-        // (unterscheidet echte absolute Pfade von __DIR__ . '/..')
-        if ( str_starts_with( $path, '/' ) && is_file( $path ) ) {
-            return TRUE;
-        }
-
-        return FALSE;
+        return str_starts_with( $path, '/' );
     }
 
-    /**
-     * Get the contents of a file.
-     *
-     * @param string $filePath The path to the file.
-     *
-     * @return string|false The contents of the file or false on failure.
-     */
     public function getFileContents( string $filePath ): string|false
     {
         if ( is_file( $filePath ) ) {

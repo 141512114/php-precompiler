@@ -115,30 +115,59 @@ $currentPath = $currentFile->getPath();
                     <div class="code-container bg-light p-3 rounded" style="max-height: 500px; overflow: auto;">
                         <?php
 
-                        // Prüfen, ob bereits ein Cache existiert
+                        // Prüfen, ob bereits ein Cache existiert.
+                        // Die Gültigkeit hängt jetzt am Manifest: erst wenn *jede*
+                        // beteiligte Datei unverändert ist, gilt der Eintrag.
                         if ( $_CACHE->has( $currentPath ) ) {
 
-                            // Gecachten Inhalt laden
                             $content = $_CACHE->get( $currentPath );
-                            echo 'Aus Cache geladen!';
+                            echo '<p class="text-success">Aus Cache geladen.</p>';
 
                         } else {
 
-                            // Inhalt neu generieren
-                            $content = $currentFile->writeIncludesIntoFile();
+                            /** @var General\File\FileAnalyzer $analyzer */
+                            $analyzer = $_CONTAINER->get( General\File\FileAnalyzer::class );
 
-                            if ( $content !== FALSE ) {
+                            $compileResult = $analyzer->compile( $currentPath );
+                            $content       = $compileResult->getContent();
 
-                                // Im Cache speichern
-                                $_CACHE->set( $currentPath, $content );
-                                echo 'Neu generiert und gecacht!';
+                            // Nichts ausliefern oder cachen, was PHP nicht parsen kann
+                            if ( $compileResult->isSyntacticallyValid() ) {
+
+                                $_CACHE->set( $currentPath, $content, $compileResult->buildManifest() );
+
+                                printf(
+                                        '<p class="text-warning">Neu kompiliert: %d Datei(en), %d eingebettet, %d bewusst belassen.</p>',
+                                        count( $compileResult->getDependencies() ),
+                                        count( $compileResult->getInlined() ),
+                                        count( $compileResult->getSkipped() )
+                                );
+
+                            } else {
+
+                                echo '<p class="text-danger">Kompilat ist syntaktisch ungültig — nicht gecacht.</p>';
+                                $content = FALSE;
 
                             }
+
+                            // Begründung für jedes nicht eingebettete Include
+                            foreach ( $compileResult->getSkipped() as $skipped ) {
+
+                                printf(
+                                        '<p class="m-0 small text-muted">%s:%d &rarr; %s</p>',
+                                        htmlspecialchars( basename( $skipped[ 'file' ] ) ),
+                                        $skipped[ 'include' ]->getLineNumber(),
+                                        htmlspecialchars( implode( ' ', $skipped[ 'report' ]->getBlockers() ) )
+                                );
+
+                            }
+
                         }
 
-                        // Inhalt verwenden
+                        // Inhalt anzeigen. Ein eval() wäre inzwischen möglich, weil das
+                        // Ergebnis syntaktisch geprüft ist — es gehört aber ohnehin nicht
+                        // in den Request-Pfad, siehe docs/CONCEPT.md Abschnitt 6.
                         if ( $content !== FALSE ) {
-                            /* eval('?>' . $content); */
                             echo highlight_string( $content, TRUE );
                         }
 

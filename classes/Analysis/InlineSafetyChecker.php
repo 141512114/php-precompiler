@@ -1,0 +1,181 @@
+<?php
+
+namespace General\Analysis;
+
+use General\File\Include\FileInclude;
+
+/**
+ * Entscheidet, ob ein include/require eingebettet werden darf.
+ *
+ * Arbeitet nach dem Whitelist-Prinzip: Ein Include gilt als unsicher, solange
+ * nicht *jede* Bedingung nachweislich erfüllt ist. Ein falsch-negatives Ergebnis
+ * (wir betten etwas nicht ein, obwohl wir könnten) kostet Performance.
+ * Ein falsch-positives Ergebnis macht die Seite kaputt. Die Asymmetrie ist der
+ * ganze Grund für diese Klasse.
+ *
+ * Die Kriterien sind in docs/CONCEPT.md, Abschnitt 3, dokumentiert.
+ */
+class InlineSafetyChecker
+{
+    private IncludeGraph $graph;
+
+    public function __construct( IncludeGraph $graph )
+    {
+        $this->graph = $graph;
+    }
+
+    /**
+     * Prüft ein einzelnes Include gegen alle Sicherheitskriterien.
+     */
+    public function check( FileInclude $include ): SafetyReport
+    {
+        $blockers = [];
+        $warnings = [];
+
+        // ---- 1. Pfad muss statisch auswertbar sein ----
+
+        if ( !$include->hasStaticPath() ) {
+
+            $reason = $include->getPathExpression()?->getReason() ?? 'Pfad nicht auswertbar.';
+
+            return new SafetyReport( [ "Pfad ist zur Compile-Zeit nicht bekannt: $reason" ] );
+
+        }
+
+        // ---- 2.–4. Syntaktischer Kontext ----
+
+        $context = $include->getContext();
+
+        if ( $context !== NULL ) {
+            $blockers = array_merge( $blockers, $context->getBlockingReasons() );
+        }
+
+        // ---- Ziel muss auflösbar und lesbar sein ----
+
+        $target = $this->graph->resolveTarget( $include );
+
+        if ( $target === NULL ) {
+
+            $blockers[] = "Zieldatei nicht auffindbar: {$include->getPath()}";
+
+            return new SafetyReport( $blockers, $warnings );
+
+        }
+
+        $facts = $this->graph->getFacts( $target );
+
+        if ( $facts === NULL ) {
+
+            $blockers[] = "Zieldatei konnte nicht analysiert werden: $target";
+
+            return new SafetyReport( $blockers, $warnings, $target );
+
+        }
+
+        // ---- 5. Kein return auf oberster Ebene der Zieldatei ----
+
+        if ( $facts->hasTopLevelReturn() ) {
+            $blockers[] = 'Zieldatei enthält ein return auf oberster Ebene — ihr Rückgabewert ginge beim Einbetten verloren.';
+        }
+
+        // ---- 6. *_once darf nur einmal erreicht werden ----
+
+        if ( $include->isOnce() && $this->graph->getReferenceCount( $target ) > 1 ) {
+            $blockers[] = 'Zieldatei wird mehrfach eingebunden (' . $this->graph->getReferenceCount( $target ) . 'x); die *_once-Semantik ginge beim Einbetten verloren.';
+        }
+
+        // Auch ohne *_once ist Mehrfach-Einbindung von Deklarationen tödlich
+        if ( !$include->isOnce()
+             && $facts->getDeclaredSymbols() !== []
+             && $this->graph->getReferenceCount( $target ) > 1 ) {
+            $blockers[] = 'Zieldatei deklariert Symbole und wird mehrfach eingebunden — das Einbetten führt zu "Cannot redeclare".';
+        }
+
+        // ---- 7. Magische Pfad-Konstanten ----
+
+        if ( $facts->usesMagicPathConstants() ) {
+            $blockers[] = 'Zieldatei verwendet __DIR__, __FILE__ oder __LINE__ — diese würden nach dem Einbetten auf die falsche Datei zeigen.';
+        }
+
+        // ---- 8. Namespace und declare ----
+
+        if ( $facts->hasDeclare() ) {
+            $blockers[] = 'Zieldatei enthält ein declare() — das gilt pro Datei und muss die erste Anweisung sein.';
+        }
+
+        $ownerFacts = $this->graph->getFacts( $include->getOwnerPath() ?? '' );
+
+        if ( $this->namespacesConflict( $ownerFacts, $facts ) ) {
+            $blockers[] = 'Zieldatei deklariert einen anderen Namespace als die einbettende Datei.';
+        }
+
+        // ---- 9. Zyklenfreiheit ----
+
+        if ( $this->graph->hasCycle( $target ) ) {
+            $blockers[] = 'Zieldatei ist Teil eines Include-Zyklus.';
+        }
+
+        // ---- Hinweise ohne Blockade ----
+
+        if ( $facts->hasInlineHtml() ) {
+            $warnings[] = 'Zieldatei mischt HTML und PHP — beim Einbetten müssen die PHP-Tags erhalten bleiben, statt entfernt zu werden.';
+        }
+
+        if ( $facts->getDeclaredSymbols() !== [] ) {
+            $warnings[] = 'Zieldatei deklariert Symbole ('
+                          . implode( ', ', array_slice( $facts->getDeclaredSymbols(), 0, 3 ) )
+                          . '…) — bei jeder Änderung der Einbindungsstruktur erneut prüfen.';
+        }
+
+        return new SafetyReport( $blockers, $warnings, $target );
+    }
+
+    /**
+     * Prüft alle Includes des Graphen auf einmal.
+     *
+     * @return array<string, array<int, array{include: FileInclude, report: SafetyReport}>>
+     */
+    public function checkGraph(): array
+    {
+        $result = [];
+
+        foreach ( $this->graph->getAllIncludes() as $path => $includes ) {
+
+            $result[ $path ] = [];
+
+            foreach ( $includes as $include ) {
+
+                $result[ $path ][] = [
+                    'include' => $include,
+                    'report'  => $this->check( $include ),
+                ];
+
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Kollidieren die Namespaces von einbettender und eingebetteter Datei?
+     */
+    private function namespacesConflict( ?FileFacts $owner, FileFacts $target ): bool
+    {
+        $targetNamespaces = $target->getNamespaces();
+
+        // Kein Namespace in der Zieldatei: sie erbt den der einbettenden Datei.
+        // Das ist eine Änderung der Bedeutung, sobald die Ursprungsdatei einen hat.
+        if ( $targetNamespaces === [] ) {
+            return $owner !== NULL && $owner->getNamespaces() !== [];
+        }
+
+        // Mehr als ein Namespace pro Datei: nie einbetten.
+        if ( count( $targetNamespaces ) > 1 ) return TRUE;
+
+        $ownerNamespaces = $owner?->getNamespaces() ?? [];
+
+        if ( $ownerNamespaces === [] ) return TRUE;
+
+        return $ownerNamespaces !== $targetNamespaces;
+    }
+}

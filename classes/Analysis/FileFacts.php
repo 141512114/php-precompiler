@@ -1,0 +1,135 @@
+<?php
+
+namespace General\Analysis;
+
+use General\File\Include\FileInclude;
+
+/**
+ * Das Ergebnis einer vollständigen Token-Analyse einer PHP-Datei.
+ *
+ * Enthält alles, was für die Entscheidung „darf diese Datei eingebettet werden?"
+ * nötig ist — ohne die Datei jemals auszuführen.
+ */
+class FileFacts
+{
+    private string $path;
+
+    /** @var FileInclude[] */
+    private array $includes;
+
+    private bool $hasTopLevelReturn;
+    private bool $usesMagicPathConstants;
+    private bool $hasDeclare;
+    private bool $hasInlineHtml;
+    private bool $endsInsidePhp;
+
+    /** @var string[] */
+    private array $namespaces;
+
+    /** @var string[] Voll qualifizierte Namen deklarierter Klassen/Funktionen/Konstanten. */
+    private array $declaredSymbols;
+
+    /**
+     * @param FileInclude[] $includes
+     * @param string[]      $namespaces
+     * @param string[]      $declaredSymbols
+     */
+    public function __construct(
+        string $path,
+        array  $includes,
+        bool   $hasTopLevelReturn,
+        bool   $usesMagicPathConstants,
+        bool   $hasDeclare,
+        bool   $hasInlineHtml,
+        bool   $endsInsidePhp,
+        array  $namespaces,
+        array  $declaredSymbols
+    ) {
+        $this->path                   = $path;
+        $this->includes               = $includes;
+        $this->hasTopLevelReturn      = $hasTopLevelReturn;
+        $this->usesMagicPathConstants = $usesMagicPathConstants;
+        $this->hasDeclare             = $hasDeclare;
+        $this->hasInlineHtml          = $hasInlineHtml;
+        $this->endsInsidePhp          = $endsInsidePhp;
+        $this->namespaces             = $namespaces;
+        $this->declaredSymbols        = $declaredSymbols;
+    }
+
+    ####################################
+    # Getter
+    ####################################
+
+    public function getPath(): string
+    {
+        return $this->path;
+    }
+
+    /** @return FileInclude[] */
+    public function getIncludes(): array
+    {
+        return $this->includes;
+    }
+
+    /**
+     * Enthält die Datei ein return auf oberster Ebene?
+     *
+     * Solche Dateien liefern einen Wert an den include-Ausdruck zurück und dürfen
+     * niemals eingebettet werden — das return würde sonst die umgebende Funktion
+     * verlassen oder das Skript beenden.
+     */
+    public function hasTopLevelReturn(): bool
+    {
+        return $this->hasTopLevelReturn;
+    }
+
+    /**
+     * Nutzt die Datei __DIR__, __FILE__ oder __LINE__?
+     *
+     * Nach dem Einbetten würden diese auf die Zieldatei statt auf die
+     * Ursprungsdatei zeigen.
+     */
+    public function usesMagicPathConstants(): bool
+    {
+        return $this->usesMagicPathConstants;
+    }
+
+    /**
+     * Enthält die Datei ein declare()? (z.B. strict_types)
+     *
+     * declare(strict_types=1) gilt pro Datei und muss die erste Anweisung sein —
+     * beim Einbetten ist beides nicht mehr gegeben.
+     */
+    public function hasDeclare(): bool
+    {
+        return $this->hasDeclare;
+    }
+
+    /**
+     * Enthält die Datei Text außerhalb von PHP-Tags?
+     */
+    public function hasInlineHtml(): bool
+    {
+        return $this->hasInlineHtml;
+    }
+
+    /**
+     * Endet die Datei innerhalb eines offenen PHP-Blocks (also ohne "?>")?
+     */
+    public function endsInsidePhp(): bool
+    {
+        return $this->endsInsidePhp;
+    }
+
+    /** @return string[] */
+    public function getNamespaces(): array
+    {
+        return $this->namespaces;
+    }
+
+    /** @return string[] */
+    public function getDeclaredSymbols(): array
+    {
+        return $this->declaredSymbols;
+    }
+}

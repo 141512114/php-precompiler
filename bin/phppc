@@ -1,0 +1,196 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * phppc — Kommandozeilen-Werkzeug des PHP Precompilers.
+ *
+ *   phppc analyze <datei>            Zeigt Include-Graph und Sicherheitsbewertung.
+ *   phppc compile <datei> [ziel]     Kompiliert eine Datei (Ausgabe nach stdout oder Ziel).
+ *
+ * Die Kompilierung gehört als Build-Schritt ins Deployment, nicht in den
+ * Request-Pfad — siehe docs/CONCEPT.md, Abschnitt 6.
+ */
+
+use General\Analysis\IncludeGraph;
+use General\Analysis\InlineSafetyChecker;
+use General\Analysis\TokenScanner;
+use General\Compile\Compiler;
+
+$autoload = __DIR__ . '/../vendor/autoload.php';
+
+if ( !is_file( $autoload ) ) {
+    fwrite( STDERR, "Autoloader nicht gefunden. Bitte zuerst 'composer dump-autoload' ausführen.\n" );
+    exit( 1 );
+}
+
+require_once $autoload;
+
+const C_RESET = "\033[0m";
+const C_BOLD  = "\033[1m";
+const C_DIM   = "\033[2m";
+const C_RED   = "\033[31m";
+const C_GREEN = "\033[32m";
+const C_YELL  = "\033[33m";
+const C_BLUE  = "\033[34m";
+
+$command = $argv[ 1 ] ?? NULL;
+$file    = $argv[ 2 ] ?? NULL;
+
+if ( $command === NULL || $file === NULL ) {
+    usage();
+    exit( 1 );
+}
+
+$realFile = realpath( $file );
+
+if ( $realFile === FALSE || !is_file( $realFile ) ) {
+    fwrite( STDERR, "Datei nicht gefunden: $file\n" );
+    exit( 1 );
+}
+
+exit( match ( $command ) {
+    'analyze', 'analyse' => commandAnalyze( $realFile ),
+    'compile'            => commandCompile( $realFile, $argv[ 3 ] ?? NULL ),
+    default              => ( function () { usage(); return 1; } )(),
+} );
+
+####################################################################
+
+function usage(): void
+{
+    echo C_BOLD . "phppc" . C_RESET . " — PHP Precompiler\n\n";
+    echo "  phppc analyze <datei>           Include-Graph und Sicherheitsbewertung anzeigen\n";
+    echo "  phppc compile <datei> [ziel]    Datei kompilieren\n\n";
+}
+
+/**
+ * Zeigt den Include-Graphen und die Bewertung jedes einzelnen Includes.
+ */
+function commandAnalyze( string $path ): int
+{
+    $graph   = ( new IncludeGraph( new TokenScanner() ) )->build( $path );
+    $checker = new InlineSafetyChecker( $graph );
+
+    $root = dirname( $path );
+
+    echo "\n" . C_BOLD . "Include-Analyse" . C_RESET . "\n";
+    echo C_DIM . str_repeat( '─', 72 ) . C_RESET . "\n";
+    echo "Wurzel:   $path\n";
+    echo "Dateien:  " . count( $graph->getFiles() ) . "\n";
+
+    if ( $graph->getCycles() !== [] ) {
+        echo C_YELL . "Zyklen:   " . count( $graph->getCycles() ) . C_RESET . "\n";
+    }
+
+    if ( $graph->getMissing() !== [] ) {
+        echo C_YELL . "Fehlend:  " . implode( ', ', $graph->getMissing() ) . C_RESET . "\n";
+    }
+
+    $safe = 0;
+    $unsafe = 0;
+
+    foreach ( $graph->getAllIncludes() as $file => $includes ) {
+
+        if ( $includes === [] ) continue;
+
+        echo "\n" . C_BLUE . relative( $file, $root ) . C_RESET . "\n";
+
+        foreach ( $includes as $include ) {
+
+            $report = $checker->check( $include );
+            $expr   = $include->getPathExpression()?->getRawExpression() ?? '?';
+
+            if ( $report->isSafe() ) {
+
+                $safe++;
+                printf(
+                    "  " . C_GREEN . "✓" . C_RESET . " Zeile %-4d %s %s\n",
+                    $include->getLineNumber(),
+                    $include->getIncludeType()->value,
+                    $expr
+                );
+
+            } else {
+
+                $unsafe++;
+                printf(
+                    "  " . C_RED . "✗" . C_RESET . " Zeile %-4d %s %s\n",
+                    $include->getLineNumber(),
+                    $include->getIncludeType()->value,
+                    $expr
+                );
+
+                foreach ( $report->getBlockers() as $blocker ) {
+                    echo "      " . C_DIM . "→ $blocker" . C_RESET . "\n";
+                }
+
+            }
+
+            foreach ( $report->getWarnings() as $warning ) {
+                echo "      " . C_YELL . "! $warning" . C_RESET . "\n";
+            }
+
+        }
+
+    }
+
+    echo "\n" . C_DIM . str_repeat( '─', 72 ) . C_RESET . "\n";
+    printf(
+        C_BOLD . "%d einbettbar" . C_RESET . ", " . C_BOLD . "%d blockiert" . C_RESET . "\n\n",
+        $safe,
+        $unsafe
+    );
+
+    return 0;
+}
+
+/**
+ * Kompiliert eine Datei und prüft das Ergebnis auf Syntaxfehler.
+ */
+function commandCompile( string $path, ?string $target ): int
+{
+    $result = ( new Compiler() )->compile( $path );
+
+    if ( !$result->isSyntacticallyValid() ) {
+
+        fwrite( STDERR, C_RED . "Abbruch: das Ergebnis ist syntaktisch ungültig.\n" . C_RESET );
+        fwrite( STDERR, "Das ist ein Fehler im Precompiler, nicht in deinem Code.\n" );
+
+        return 1;
+
+    }
+
+    if ( $target === NULL ) {
+
+        echo $result->getContent();
+
+        return 0;
+
+    }
+
+    // Atomar schreiben, damit ein paralleler Request nie halbfertigen Code sieht
+    $tmp = $target . '.tmp' . getmypid();
+
+    if ( file_put_contents( $tmp, $result->getContent() ) === FALSE || !rename( $tmp, $target ) ) {
+
+        fwrite( STDERR, "Konnte nicht nach $target schreiben.\n" );
+
+        return 1;
+
+    }
+
+    fwrite( STDERR, sprintf(
+        C_GREEN . "✓" . C_RESET . " %s geschrieben — %d Datei(en), %d eingebettet, %d belassen\n",
+        $target,
+        count( $result->getDependencies() ),
+        count( $result->getInlined() ),
+        count( $result->getSkipped() )
+    ) );
+
+    return 0;
+}
+
+function relative( string $path, string $root ): string
+{
+    return str_starts_with( $path, $root . '/' ) ? substr( $path, strlen( $root ) + 1 ) : $path;
+}
