@@ -115,7 +115,8 @@ Dateiinhalts bricht mindestens:
 |---|---|
 | `return` in inkludierter Datei | wird zum Rückgabewert des Includes — beim Inlining verlässt es plötzlich die umgebende Funktion |
 | `include_once` / `require_once` | Laufzeit-Buchhaltung; Inlining kann Code doppeln → `Cannot redeclare` |
-| `__DIR__`, `__FILE__`, `__LINE__` | zeigen nach dem Inlining auf die falsche Datei |
+| `__DIR__`, `__FILE__`, `__LINE__` | zeigen nach dem Inlining auf die falsche Datei — **gelöst, siehe unten** |
+| `__halt_compiler()` | beendet die Kompilierung der Datei; würde beim Einbetten den Rest der Elterndatei abschneiden |
 | bedingter Include | `if (…) include …` wird bedingungslos eingebettet |
 | gemischte HTML/PHP-Dateien | naives Tag-Strippen erzeugt syntaktisch invaliden Code |
 | dynamischer Pfad | `include $file;` ist statisch nicht auflösbar |
@@ -131,11 +132,73 @@ Dateiinhalts bricht mindestens:
 4. Der Include-Ausdruck wird nicht als Wert verwendet
 5. Die Zieldatei enthält kein Top-Level-`return`
 6. Bei `*_once`: die Datei wird im gesamten Graph genau einmal erreicht
-7. Die Zieldatei enthält keine `__DIR__`/`__FILE__`/`__LINE__`-Referenzen
-   *(oder diese werden durch die korrekten Literale substituiert)*
+7. Die Zieldatei enthält kein `__halt_compiler()`
 8. Die Zieldatei deklariert keinen kollidierenden `namespace` und kein abweichendes
    `declare(strict_types=…)`
 9. Der Include-Graph ist zyklenfrei
+
+`__DIR__`, `__FILE__` und `__LINE__` erscheinen bewusst **nicht** in dieser Liste —
+sie werden vorher aufgelöst.
+
+### Magische Konstanten: auflösen statt blockieren
+
+Diese drei Konstanten hängen ausschließlich davon ab, in welcher Datei und Zeile
+sie stehen. Beides ist zur Compile-Zeit exakt bekannt. Sie zu blockieren würde
+Information wegwerfen, die wir bereits haben.
+
+Stattdessen werden sie vor der Analyse zu Literalen aufgelöst:
+
+```php
+// views/head.php, Zeile 4
+$logo = __DIR__ . '/img/logo.svg';
+
+// wird zu:
+$logo = '/var/www/app/views' . '/img/logo.svg';
+```
+
+Drei Eigenschaften machen das sicher:
+
+- **Token-Ebene statt Text.** Der Tokenizer liefert `T_DIR` nur dort, wo die
+  Konstante tatsächlich ausgewertet wird — nicht in `"__DIR__"` und nicht in
+  `// __DIR__`.
+- **Keine Zeilenverschiebung.** Die Ersetzung fügt keine Umbrüche hinzu. Ein
+  `__LINE__` weiter unten in derselben Datei löst deshalb weiterhin korrekt auf.
+- **`__LINE__` behält die Originalzeile.** Eine Fehlermeldung zeigt damit auf die
+  Quelldatei, nicht auf die Position im Kompilat.
+
+Die Auflösung geschieht in `SourceRepository`, *bevor* analysiert wird. Analyse und
+Compiler sehen deshalb denselben Text — und nur dann passen die Byte-Offsets der
+Includes zu dem, was ersetzt wird. Nebeneffekt: Aus
+`require __DIR__ . '/config.php'` wird ein triviales Literal, das die Pfadanalyse
+ohne Sonderbehandlung auflöst.
+
+**Der Preis:** Das Kompilat enthält absolute Pfade und gilt nur an dem Ort, an dem
+es entstanden ist. Konkret heißt das:
+
+- Die Kompilierung muss **am Zielort** laufen, nicht auf einem Buildserver mit
+  anderer Verzeichnisstruktur.
+- Bei Symlink-Deployments (`current` → `releases/42`) wird der aufgelöste
+  Release-Pfad eingebacken. Das ist korrekt — PHP löst in `__FILE__` ebenfalls
+  Symlinks auf — erzwingt aber eine Neukompilierung pro Release.
+- Der Cache-Schlüssel enthält den absoluten Pfad der Wurzeldatei und sorgt dafür
+  von selbst: ein anderer Ort ergibt einen anderen Schlüssel.
+
+Wer das nicht will, schaltet die Auflösung ab
+(`Compiler::withoutMagicConstantResolution()`). Dann gilt wieder der alte Blocker,
+und das Kompilat bleibt verschiebbar — auf Kosten der Einbettungsquote.
+
+**Nicht aufgelöst** werden `__FUNCTION__`, `__METHOD__`, `__CLASS__` und
+`__TRAIT__`. Sie hängen am umgebenden Scope, nicht an der Datei; da nur auf
+oberster Ebene eingebettet wird, ändert sich ihr Wert durch das Einbetten nicht.
+`__NAMESPACE__` fällt bereits unter Kriterium 8.
+
+### Was das Einbetten sonst noch verändert
+
+Zwei Verhaltensänderungen bleiben, die keinen Blocker rechtfertigen, aber bekannt
+sein sollten:
+
+- `get_included_files()` listet eingebettete Dateien nicht mehr auf.
+- Stacktraces und `debug_backtrace()` nennen die einbettende Datei.
 
 ### Korrekte Konkatenation
 
@@ -237,9 +300,13 @@ Ausdrücklich **nicht** Teil dieses Projekts:
 ## 8. Nächste Schritte
 
 - [x] Konzept festhalten *(dieses Dokument)*
-- [ ] Stufe 0: AST-basierte Analyse *(in Arbeit)*
-- [ ] Negativ-Fixtures für alle Bruchstellen aus Abschnitt 3
-- [ ] Differential-Test-Harness
-- [ ] Cache-Manifest statt einfacher mtime-Prüfung
+- [x] Stufe 0: Token-basierte Analyse
+- [x] Negativ-Fixtures für alle Bruchstellen aus Abschnitt 3
+- [x] Differential-Test-Harness
+- [x] Cache-Manifest statt einfacher mtime-Prüfung
+- [x] Magische Konstanten auflösen statt blockieren
 - [ ] Benchmark-Setup und Baseline-Messung
 - [ ] Stufe 1: Preload-Generator
+- [ ] Konstanten aus `define()`/`const` in die Pfadauflösung einspeisen
+      *(`TokenScanner` nimmt bereits eine Konstantenliste entgegen — sie wird nur
+      noch nicht befüllt)*

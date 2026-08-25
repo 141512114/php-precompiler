@@ -19,7 +19,7 @@ use General\File\Include\FileInclude;
  */
 class IncludeGraph
 {
-    private TokenScanner $scanner;
+    private SourceRepository $sources;
 
     private string $rootPath;
 
@@ -38,9 +38,13 @@ class IncludeGraph
     /** @var string[] Dateien, die referenziert wurden, aber nicht lesbar sind. */
     private array $missing = [];
 
-    public function __construct( TokenScanner $scanner )
+    /**
+     * @param SourceRepository|null $sources Ohne Angabe wird eine Instanz mit
+     *                                       Auflösung magischer Konstanten erzeugt.
+     */
+    public function __construct( ?SourceRepository $sources = NULL )
     {
-        $this->scanner = $scanner;
+        $this->sources = $sources ?? new SourceRepository();
     }
 
     /**
@@ -80,14 +84,14 @@ class IncludeGraph
 
         if ( !$alreadyScanned ) {
 
-            $facts = $this->scanner->scanFile( $path );
+            $prepared = $this->sources->get( $path );
 
-            if ( $facts === NULL ) {
+            if ( $prepared === NULL ) {
                 $this->missing[] = $path;
                 return;
             }
 
-            $this->nodes[ $path ] = $facts;
+            $this->nodes[ $path ] = $prepared->getFacts();
             $this->edges[ $path ] = [];
 
         }
@@ -165,6 +169,20 @@ class IncludeGraph
     public function getFacts( string $path ): ?FileFacts
     {
         return $this->nodes[ $path ] ?? NULL;
+    }
+
+    /**
+     * Die aufbereitete Fassung einer Datei — derselbe Text, auf den sich die
+     * Offsets in getFacts() beziehen.
+     */
+    public function getSource( string $path ): ?PreparedSource
+    {
+        return $this->sources->get( $path );
+    }
+
+    public function getSourceRepository(): SourceRepository
+    {
+        return $this->sources;
     }
 
     /** @return string[] */

@@ -27,9 +27,32 @@ class CompileResult
     /** @var array<int, array{file: string, include: FileInclude, report: SafetyReport}> */
     private array $skipped = [];
 
+    /**
+     * Enthält das Ergebnis eingebackene absolute Pfade?
+     */
+    private bool $boundToPath = FALSE;
+
     public function __construct( string $rootPath )
     {
         $this->rootPath = $rootPath;
+    }
+
+    public function setBoundToPath( bool $boundToPath ): void
+    {
+        $this->boundToPath = $boundToPath;
+    }
+
+    /**
+     * Ist das Ergebnis an den Ort gebunden, an dem es entstanden ist?
+     *
+     * TRUE, sobald magische Konstanten zu Literalen aufgelöst wurden. Das
+     * Kompilat darf dann nicht an eine andere Stelle im Dateisystem kopiert
+     * werden — es muss dort neu erzeugt werden. Der Cache-Schlüssel enthält
+     * den absoluten Pfad der Wurzeldatei und erzwingt das von selbst.
+     */
+    public function isBoundToPath(): bool
+    {
+        return $this->boundToPath;
     }
 
     public function setContent( string $content ): void

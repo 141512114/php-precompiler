@@ -4,28 +4,46 @@ namespace General\Compile;
 
 use General\Analysis\IncludeGraph;
 use General\Analysis\InlineSafetyChecker;
+use General\Analysis\SourceRepository;
 use General\Analysis\TokenScanner;
 
 /**
  * Setzt eine Datei mitsamt ihrer sicher einbettbaren Includes zusammen.
  *
- * Zwei Unterschiede zum bisherigen Vorgehen:
+ * Drei Unterschiede zum ursprünglichen Vorgehen:
  *
  *  1. Es wird nur eingebettet, was der InlineSafetyChecker freigibt. Alles andere
  *     bleibt als include/require stehen und funktioniert wie zuvor.
  *
  *  2. PHP-Tags werden nicht mehr entfernt, sondern der umgebende PHP-Block wird
  *     sauber geschlossen und danach wieder geöffnet. Damit sind Dateien, die HTML
- *     und PHP mischen, kein Sonderfall mehr — genau daran ist die frühere Version
- *     gescheitert.
+ *     und PHP mischen, kein Sonderfall mehr.
+ *
+ *  3. __DIR__, __FILE__ und __LINE__ werden vorab zu Literalen aufgelöst, statt
+ *     eine Einbettung zu verhindern. Das geschieht im SourceRepository, bevor
+ *     überhaupt analysiert wird — Analyse und Ausgabe sehen deshalb denselben Text.
  */
 class Compiler
 {
+    private SourceRepository $sources;
+
     private TokenScanner $scanner;
 
-    public function __construct( ?TokenScanner $scanner = NULL )
+    public function __construct( ?SourceRepository $sources = NULL )
     {
-        $this->scanner = $scanner ?? new TokenScanner();
+        $this->sources = $sources ?? new SourceRepository();
+        $this->scanner = $this->sources->getScanner();
+    }
+
+    /**
+     * Variante, die keine absoluten Pfade in das Ergebnis einbackt.
+     *
+     * Dateien mit magischen Konstanten bleiben dann uneingebettet — dafür ist
+     * das Kompilat an einen anderen Ort verschiebbar.
+     */
+    public static function withoutMagicConstantResolution(): self
+    {
+        return new self( SourceRepository::withoutMagicConstantResolution() );
     }
 
     /**
@@ -33,10 +51,12 @@ class Compiler
      */
     public function compile( string $rootPath ): CompileResult
     {
-        $graph   = ( new IncludeGraph( $this->scanner ) )->build( $rootPath );
+        $graph   = ( new IncludeGraph( $this->sources ) )->build( $rootPath );
         $checker = new InlineSafetyChecker( $graph );
 
         $result = new CompileResult( $graph->getRootPath() );
+
+        $result->setBoundToPath( $this->sources->resolvesMagicConstants() );
 
         $content = $this->render( $graph->getRootPath(), $graph, $checker, $result );
 
@@ -55,17 +75,19 @@ class Compiler
         CompileResult       $result
     ): string {
 
-        $source = file_get_contents( $path );
+        $prepared = $graph->getSource( $path );
 
-        if ( $source === FALSE ) return '';
+        if ( $prepared === NULL ) return '';
+
+        // Der aufbereitete Quelltext, nicht der Dateiinhalt: Nur auf ihn passen
+        // die Byte-Offsets der Includes. Hier liegt auch der Grund, warum die
+        // Wurzeldatei mitbehandelt wird — das Kompilat landet an einem anderen
+        // Ort, ihr __DIR__ wäre dort sonst genauso falsch.
+        $source = $prepared->getSource();
 
         $result->addDependency( $path );
 
-        $facts = $graph->getFacts( $path );
-
-        if ( $facts === NULL ) return $source;
-
-        $includes = $facts->getIncludes();
+        $includes = $prepared->getFacts()->getIncludes();
 
         // Von hinten nach vorne ersetzen, damit die Byte-Offsets der noch
         // ausstehenden Includes gültig bleiben.

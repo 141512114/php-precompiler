@@ -3,7 +3,7 @@
 namespace General\File;
 
 use General\Analysis\FileFacts;
-use General\Analysis\TokenScanner;
+use General\Analysis\SourceRepository;
 use General\Compile\Compiler;
 use General\Compile\CompileResult;
 use General\File\Include\FileInclude;
@@ -22,13 +22,13 @@ use General\File\Include\FileInclude;
  */
 class FileAnalyzer
 {
-    private TokenScanner $scanner;
-    private Compiler     $compiler;
+    private SourceRepository $sources;
+    private Compiler         $compiler;
 
-    public function __construct( ?TokenScanner $scanner = NULL, ?Compiler $compiler = NULL )
+    public function __construct( ?SourceRepository $sources = NULL, ?Compiler $compiler = NULL )
     {
-        $this->scanner  = $scanner ?? new TokenScanner();
-        $this->compiler = $compiler ?? new Compiler( $this->scanner );
+        $this->sources  = $sources ?? new SourceRepository();
+        $this->compiler = $compiler ?? new Compiler( $this->sources );
     }
 
     /**
@@ -40,7 +40,7 @@ class FileAnalyzer
      */
     public function findIncludes( string $file ): array
     {
-        $facts = $this->scanner->scanFile( $file );
+        $facts = $this->sources->get( $file )?->getFacts();
 
         return $facts?->getIncludes() ?? [];
     }
@@ -80,7 +80,7 @@ class FileAnalyzer
      */
     public function scan( string $file ): ?FileFacts
     {
-        return $this->scanner->scanFile( $file );
+        return $this->sources->get( $file )?->getFacts();
     }
 
     /**

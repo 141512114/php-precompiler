@@ -1,2 +1,0 @@
-<?php
-$greeting = 'hallo';

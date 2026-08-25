@@ -93,11 +93,21 @@ class InlineSafetyChecker
 
         // ---- 7. Magische Pfad-Konstanten ----
 
+        // Wenn die Auflösung aktiv ist, sind __DIR__/__FILE__/__LINE__ zu diesem
+        // Zeitpunkt bereits durch Literale ersetzt und tauchen hier gar nicht
+        // mehr auf. usesMagicPathConstants() ist dann nur noch für den Fall
+        // wahr, dass die Auflösung bewusst abgeschaltet wurde.
         if ( $facts->usesMagicPathConstants() ) {
-            $blockers[] = 'Zieldatei verwendet __DIR__, __FILE__ oder __LINE__ — diese würden nach dem Einbetten auf die falsche Datei zeigen.';
+            $blockers[] = 'Zieldatei verwendet __DIR__, __FILE__ oder __LINE__ und die Auflösung ist deaktiviert — sie würden nach dem Einbetten auf die falsche Datei zeigen.';
         }
 
-        // ---- 8. Namespace und declare ----
+        // ---- 8. __halt_compiler ----
+
+        if ( $facts->hasHaltCompiler() ) {
+            $blockers[] = '__halt_compiler() in der Zieldatei — es würde beim Einbetten alles abschneiden, was in der einbettenden Datei danach folgt.';
+        }
+
+        // ---- 9. Namespace und declare ----
 
         if ( $facts->hasDeclare() ) {
             $blockers[] = 'Zieldatei enthält ein declare() — das gilt pro Datei und muss die erste Anweisung sein.';
@@ -109,13 +119,21 @@ class InlineSafetyChecker
             $blockers[] = 'Zieldatei deklariert einen anderen Namespace als die einbettende Datei.';
         }
 
-        // ---- 9. Zyklenfreiheit ----
+        // ---- 10. Zyklenfreiheit ----
 
         if ( $this->graph->hasCycle( $target ) ) {
             $blockers[] = 'Zieldatei ist Teil eines Include-Zyklus.';
         }
 
         // ---- Hinweise ohne Blockade ----
+
+        $prepared = $this->graph->getSource( $target );
+
+        if ( $prepared !== NULL && $prepared->hasResolvedConstants() ) {
+            $warnings[] = $prepared->getResolvedConstants()
+                          . ' magische Konstante(n) wurden zu Literalen aufgelöst — das Kompilat '
+                          . 'enthält dadurch absolute Pfade und gilt nur an diesem Ort.';
+        }
 
         if ( $facts->hasInlineHtml() ) {
             $warnings[] = 'Zieldatei mischt HTML und PHP — beim Einbetten müssen die PHP-Tags erhalten bleiben, statt entfernt zu werden.';

@@ -51,6 +51,17 @@ class TokenScanner
             T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM,
         ];
 
+    /**
+     * Tokens, die den Wechsel zwischen PHP- und HTML-Modus markieren.
+     *
+     * Sie dürfen nie übersprungen werden, auch wenn PHP sie als "ignorierbar"
+     * einstuft — sie entscheiden über endsInsidePhp() und über Statement-Grenzen.
+     */
+    private const MODE_TOKENS
+        = [
+            T_OPEN_TAG, T_OPEN_TAG_WITH_ECHO, T_CLOSE_TAG, T_INLINE_HTML,
+        ];
+
     /** Marker für das Ende alternativer Syntax. */
     private const ALT_SYNTAX_END
         = [
@@ -102,7 +113,17 @@ class TokenScanner
 
             $token = $tokens[ $i ];
 
-            if ( $token->isIgnorable() && $token->id !== T_INLINE_HTML ) {
+            /*
+             * isIgnorable() meint "vom Parser ignorierbar" und umfasst deshalb
+             * auch T_OPEN_TAG. Für uns sind die Tag-Wechsel aber bedeutungstragend:
+             * an ihnen hängt, ob die Datei im PHP- oder im HTML-Modus endet — und
+             * davon wiederum, ob der Compiler beim Einbetten ein schließendes Tag
+             * setzen muss. Ohne diese Ausnahme bleibt endsInsidePhp() immer FALSE.
+             *
+             * (Bewusst als Block-Kommentar: ein schließendes PHP-Tag würde in
+             * einem //-Kommentar den PHP-Modus tatsächlich beenden.)
+             */
+            if ( $token->isIgnorable() && !in_array( $token->id, self::MODE_TOKENS, TRUE ) ) {
                 continue;
             }
 
@@ -130,15 +151,16 @@ class TokenScanner
         }
 
         return new FileFacts(
-            $path,
-            $includes,
-            $state->hasTopLevelReturn,
-            $state->usesMagicPathConstants,
-            $state->hasDeclare,
-            $state->hasInlineHtml,
-            $state->insidePhp,
-            array_values( array_unique( $state->namespaces ) ),
-            array_values( array_unique( $state->declaredSymbols ) )
+            path:                   $path,
+            includes:               $includes,
+            hasTopLevelReturn:      $state->hasTopLevelReturn,
+            usesMagicPathConstants: $state->usesMagicPathConstants,
+            hasDeclare:             $state->hasDeclare,
+            hasInlineHtml:          $state->hasInlineHtml,
+            endsInsidePhp:          $state->insidePhp,
+            namespaces:             array_values( array_unique( $state->namespaces ) ),
+            declaredSymbols:        array_values( array_unique( $state->declaredSymbols ) ),
+            hasHaltCompiler:        $state->hasHaltCompiler
         );
     }
 
@@ -296,6 +318,12 @@ class TokenScanner
 
             case T_DECLARE:
                 $state->hasDeclare = TRUE;
+                return;
+
+            case T_HALT_COMPILER:
+                // Beendet die Kompilierung *der Datei*. Beim Einbetten würde es
+                // alles abschneiden, was in der einbettenden Datei danach kommt.
+                $state->hasHaltCompiler = TRUE;
                 return;
 
             case T_RETURN:

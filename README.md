@@ -25,6 +25,10 @@ Der Analyse-Befehl begründet für jedes Include einzeln, warum es eingebettet w
 darf oder eben nicht — zum Beispiel „Zieldatei enthält ein return auf oberster Ebene"
 oder „Include steht in einem bedingten Kontext".
 
+`__DIR__`, `__FILE__` und `__LINE__` werden vor der Analyse zu Literalen aufgelöst,
+statt eine Einbettung zu verhindern. Das Kompilat ist dadurch an seinen Entstehungsort
+gebunden; `Compiler::withoutMagicConstantResolution()` schaltet das ab.
+
 ## Planned
 A concise list of things planned for this project and how it might be used.
 

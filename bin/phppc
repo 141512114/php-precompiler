@@ -68,7 +68,7 @@ function usage(): void
  */
 function commandAnalyze( string $path ): int
 {
-    $graph   = ( new IncludeGraph( new TokenScanner() ) )->build( $path );
+    $graph   = ( new IncludeGraph() )->build( $path );
     $checker = new InlineSafetyChecker( $graph );
 
     $root = dirname( $path );
@@ -98,7 +98,10 @@ function commandAnalyze( string $path ): int
         foreach ( $includes as $include ) {
 
             $report = $checker->check( $include );
-            $expr   = $include->getPathExpression()?->getRawExpression() ?? '?';
+
+            // Nach der Auflösung magischer Konstanten steht im Ausdruck ein
+            // absoluter Pfad. Für die Anzeige kürzen wir ihn wieder ein.
+            $expr = shorten( $include->getPathExpression()?->getRawExpression() ?? '?', $root );
 
             if ( $report->isSafe() ) {
 
@@ -193,4 +196,23 @@ function commandCompile( string $path, ?string $target ): int
 function relative( string $path, string $root ): string
 {
     return str_starts_with( $path, $root . '/' ) ? substr( $path, strlen( $root ) + 1 ) : $path;
+}
+
+/**
+ * Kürzt absolute Pfade innerhalb eines Ausdrucks für die Anzeige.
+ *
+ * Auch das Elternverzeichnis wird berücksichtigt, weil Includes häufig nach
+ * oben zeigen (etwa auf vendor/).
+ */
+function shorten( string $expression, string $root ): string
+{
+    $parent = dirname( $root );
+
+    // Reihenfolge zählt: str_replace arbeitet die Paare nacheinander ab, der
+    // längere Pfad muss deshalb zuerst kommen.
+    return str_replace(
+        [ $root . '/', $root, $parent . '/', $parent ],
+        [ './', '.', '../', '..' ],
+        $expression
+    );
 }

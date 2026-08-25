@@ -22,6 +22,7 @@ class FileFacts
     private bool $hasDeclare;
     private bool $hasInlineHtml;
     private bool $endsInsidePhp;
+    private bool $hasHaltCompiler;
 
     /** @var string[] */
     private array $namespaces;
@@ -43,8 +44,10 @@ class FileFacts
         bool   $hasInlineHtml,
         bool   $endsInsidePhp,
         array  $namespaces,
-        array  $declaredSymbols
+        array  $declaredSymbols,
+        bool   $hasHaltCompiler = FALSE
     ) {
+        $this->hasHaltCompiler = $hasHaltCompiler;
         $this->path                   = $path;
         $this->includes               = $includes;
         $this->hasTopLevelReturn      = $hasTopLevelReturn;
@@ -119,6 +122,18 @@ class FileFacts
     public function endsInsidePhp(): bool
     {
         return $this->endsInsidePhp;
+    }
+
+    /**
+     * Enthält die Datei ein __halt_compiler()?
+     *
+     * Das beendet die Kompilierung der Datei, in der es steht. Beim Einbetten
+     * würde es alles abschneiden, was in der einbettenden Datei danach folgt —
+     * die Datei darf deshalb niemals eingebettet werden.
+     */
+    public function hasHaltCompiler(): bool
+    {
+        return $this->hasHaltCompiler;
     }
 
     /** @return string[] */

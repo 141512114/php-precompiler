@@ -1,2 +1,0 @@
-<?php
-include 'a.php';
