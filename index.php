@@ -112,75 +112,81 @@ $currentPath = $currentFile->getPath();
                         <h3 class="fw-semibold text-warning">Combine includes with parent file:</h3>
                         <small class="bg-white text-muted px-2">(<?= $currentPath; ?>)</small>
                     </div>
-                    <div class="code-container bg-light p-3 rounded" style="max-height: 500px; overflow: auto;">
-                        <?php
+                    <div>
+                        <div class="mb-3">
+                            <?php
 
-                        // Prüfen, ob bereits ein Cache existiert.
-                        // Die Gültigkeit hängt jetzt am Manifest: erst wenn *jede*
-                        // beteiligte Datei unverändert ist, gilt der Eintrag.
-                        if ( $_CACHE->has( $currentPath ) ) {
+                            // Prüfen, ob bereits ein Cache existiert.
+                            // Die Gültigkeit hängt jetzt am Manifest: erst wenn *jede*
+                            // beteiligte Datei unverändert ist, gilt der Eintrag.
+                            if ( $_CACHE->has( $currentPath ) ) {
 
-                            $content = $_CACHE->get( $currentPath );
-                            echo '<p class="text-success">Aus Cache geladen.</p>';
+                                $content = $_CACHE->get( $currentPath );
+                                echo '<p class="text-success">Aus Cache geladen.</p>';
 
-                        } else {
+                            } else {
 
-                            /** @var General\File\FileAnalyzer $analyzer */
-                            $analyzer = $_CONTAINER->get( General\File\FileAnalyzer::class );
+                                /** @var General\File\FileAnalyzer $analyzer */
+                                $analyzer = $_CONTAINER->get( General\File\FileAnalyzer::class );
 
-                            $compileResult = $analyzer->compile( $currentPath );
-                            $content       = $compileResult->getContent();
+                                $compileResult = $analyzer->compile( $currentPath );
+                                $content       = $compileResult->getContent();
 
-                            // Es wird immer gecacht. Ein Include, das nicht
-                            // eingebettet werden konnte, ist eine Entscheidung
-                            // und kein Fehler — und selbst ein Rückfall auf die
-                            // unveränderte Quelle gehört in den Cache, sonst
-                            // würde bei jedem Request vergeblich neu kompiliert.
-                            $_CACHE->set( $currentPath, $content, $compileResult->buildManifest() );
-
-                            printf(
-                                    '<p class="text-warning mb-1">Neu kompiliert (%s): %d Datei(en), %d eingebettet, %d belassen.</p>',
-                                    htmlspecialchars( $compileResult->getStatus()->describe() ),
-                                    count( $compileResult->getDependencies() ),
-                                    count( $compileResult->getInlined() ),
-                                    count( $compileResult->getSkipped() )
-                            );
-
-                            if ( $compileResult->getFailureReason() !== NULL ) {
+                                // Es wird immer gecacht. Ein Include, das nicht
+                                // eingebettet werden konnte, ist eine Entscheidung
+                                // und kein Fehler — und selbst ein Rückfall auf die
+                                // unveränderte Quelle gehört in den Cache, sonst
+                                // würde bei jedem Request vergeblich neu kompiliert.
+                                $_CACHE->set( $currentPath, $content, $compileResult->buildManifest() );
 
                                 printf(
-                                        '<p class="text-danger m-0 small">%s</p>',
-                                        htmlspecialchars( $compileResult->getFailureReason() )
+                                        '<p class="text-warning mb-1">Neu kompiliert (%s): %d Datei(en), %d eingebettet, %d belassen.</p>',
+                                        htmlspecialchars( $compileResult->getStatus()->describe() ),
+                                        count( $compileResult->getDependencies() ),
+                                        count( $compileResult->getInlined() ),
+                                        count( $compileResult->getSkipped() )
                                 );
 
+                                if ( $compileResult->getFailureReason() !== NULL ) {
+
+                                    printf(
+                                            '<p class="text-danger m-0 small">%s</p>',
+                                            htmlspecialchars( $compileResult->getFailureReason() )
+                                    );
+
+                                }
+
+                                // Belassene Includes: der Normalfall, deshalb dezent.
+                                // Echte Probleme werden davon abgehoben.
+                                foreach ( $compileResult->getSkipped() as $skipped ) {
+
+                                    $report = $skipped[ 'report' ];
+
+                                    printf(
+                                            '<p class="m-0 small %s">%s:%d &rarr; %s</p>',
+                                            $report->hasProblems() ? 'text-danger' : 'text-white',
+                                            htmlspecialchars( basename( $skipped[ 'file' ] ) ),
+                                            $skipped[ 'include' ]->getLineNumber(),
+                                            htmlspecialchars( implode( ' ', $report->getReasons() ) )
+                                    );
+
+                                }
                             }
 
-                            // Belassene Includes: der Normalfall, deshalb dezent.
-                            // Echte Probleme werden davon abgehoben.
-                            foreach ( $compileResult->getSkipped() as $skipped ) {
+                            ?>
+                        </div>
+                        <div class="code-container bg-light p-3 rounded" style="max-height: 500px; overflow: auto;">
+                            <?php
 
-                                $report = $skipped[ 'report' ];
-
-                                printf(
-                                        '<p class="m-0 small %s">%s:%d &rarr; %s</p>',
-                                        $report->hasProblems() ? 'text-danger' : 'text-muted',
-                                        htmlspecialchars( basename( $skipped[ 'file' ] ) ),
-                                        $skipped[ 'include' ]->getLineNumber(),
-                                        htmlspecialchars( implode( ' ', $report->getReasons() ) )
-                                );
-
+                            // Inhalt anzeigen. Ein eval() wäre inzwischen möglich, weil das
+                            // Ergebnis syntaktisch geprüft ist — es gehört aber ohnehin nicht
+                            // in den Request-Pfad, siehe docs/CONCEPT.md Abschnitt 6.
+                            if ( $content !== FALSE ) {
+                                echo highlight_string( $content, TRUE );
                             }
 
-                        }
-
-                        // Inhalt anzeigen. Ein eval() wäre inzwischen möglich, weil das
-                        // Ergebnis syntaktisch geprüft ist — es gehört aber ohnehin nicht
-                        // in den Request-Pfad, siehe docs/CONCEPT.md Abschnitt 6.
-                        if ( $content !== FALSE ) {
-                            echo highlight_string( $content, TRUE );
-                        }
-
-                        ?>
+                            ?>
+                        </div>
                     </div>
                 </div>
             </div>
