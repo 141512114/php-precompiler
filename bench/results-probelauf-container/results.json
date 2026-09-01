@@ -1,0 +1,1191 @@
+{
+    "umgebung": {
+        "php": "8.4.21",
+        "opcache_verfuegbar": true,
+        "server": "php -S (eingebauter Server)",
+        "apache": "nicht ermittelt",
+        "uname": "Linux 6.18.44-fc-v22 x86_64",
+        "requests_je_messpunkt": 2000,
+        "warmup": 100,
+        "durchgaenge": 5,
+        "nebenlaeufigkeit": 1,
+        "seiten": 3,
+        "zeitpunkt": "2026-09-01T17:48:08Z"
+    },
+    "varianten": {
+        "v1": {
+            "label": "OPcache aus",
+            "requests": 30000,
+            "p50_ms": 0.449,
+            "p95_ms": 0.755,
+            "p99_ms": 0.953,
+            "cpu_ms": 0.198,
+            "peak_mb": 2,
+            "req_pro_cpu_sekunde": 5050.5,
+            "spannweite": {
+                "p95_ms": [
+                    0.708,
+                    1.071
+                ],
+                "cpu_ms": [
+                    0.189,
+                    0.245
+                ]
+            },
+            "seiten": {
+                "flat": {
+                    "requests": 2000,
+                    "p50_ms": 0.414,
+                    "p95_ms": 0.734,
+                    "p99_ms": 0.947,
+                    "cpu_ms": 0.175,
+                    "peak_mb": 2
+                },
+                "nested": {
+                    "requests": 2000,
+                    "p50_ms": 0.434,
+                    "p95_ms": 0.641,
+                    "p99_ms": 0.872,
+                    "cpu_ms": 0.195,
+                    "peak_mb": 2
+                },
+                "deep": {
+                    "requests": 2000,
+                    "p50_ms": 0.486,
+                    "p95_ms": 0.807,
+                    "p99_ms": 1.006,
+                    "cpu_ms": 0.214,
+                    "peak_mb": 2
+                }
+            }
+        },
+        "v2": {
+            "label": "OPcache an",
+            "requests": 30000,
+            "p50_ms": 0.236,
+            "p95_ms": 0.376,
+            "p99_ms": 0.571,
+            "cpu_ms": 0.092,
+            "peak_mb": 2,
+            "req_pro_cpu_sekunde": 10869.6,
+            "spannweite": {
+                "p95_ms": [
+                    0.34,
+                    0.619
+                ],
+                "cpu_ms": [
+                    0.091,
+                    0.104
+                ]
+            },
+            "seiten": {
+                "flat": {
+                    "requests": 2000,
+                    "p50_ms": 0.242,
+                    "p95_ms": 0.378,
+                    "p99_ms": 0.565,
+                    "cpu_ms": 0.091,
+                    "peak_mb": 2
+                },
+                "nested": {
+                    "requests": 2000,
+                    "p50_ms": 0.228,
+                    "p95_ms": 0.324,
+                    "p99_ms": 0.51,
+                    "cpu_ms": 0.09,
+                    "peak_mb": 2
+                },
+                "deep": {
+                    "requests": 2000,
+                    "p50_ms": 0.235,
+                    "p95_ms": 0.347,
+                    "p99_ms": 0.511,
+                    "cpu_ms": 0.092,
+                    "peak_mb": 2
+                }
+            }
+        },
+        "v3": {
+            "label": "+ Preloading",
+            "requests": 30000,
+            "p50_ms": 0.233,
+            "p95_ms": 0.337,
+            "p99_ms": 0.469,
+            "cpu_ms": 0.091,
+            "peak_mb": 2,
+            "req_pro_cpu_sekunde": 10989,
+            "spannweite": {
+                "p95_ms": [
+                    0.33,
+                    0.514
+                ],
+                "cpu_ms": [
+                    0.09,
+                    0.101
+                ]
+            },
+            "seiten": {
+                "flat": {
+                    "requests": 2000,
+                    "p50_ms": 0.229,
+                    "p95_ms": 0.326,
+                    "p99_ms": 0.427,
+                    "cpu_ms": 0.088,
+                    "peak_mb": 2
+                },
+                "nested": {
+                    "requests": 2000,
+                    "p50_ms": 0.231,
+                    "p95_ms": 0.328,
+                    "p99_ms": 0.406,
+                    "cpu_ms": 0.09,
+                    "peak_mb": 2
+                },
+                "deep": {
+                    "requests": 2000,
+                    "p50_ms": 0.232,
+                    "p95_ms": 0.353,
+                    "p99_ms": 0.472,
+                    "cpu_ms": 0.093,
+                    "peak_mb": 2
+                }
+            }
+        },
+        "v4": {
+            "label": "+ Precompiler",
+            "requests": 30000,
+            "p50_ms": 0.231,
+            "p95_ms": 0.334,
+            "p99_ms": 0.475,
+            "cpu_ms": 0.089,
+            "peak_mb": 2,
+            "req_pro_cpu_sekunde": 11236,
+            "spannweite": {
+                "p95_ms": [
+                    0.312,
+                    0.424
+                ],
+                "cpu_ms": [
+                    0.087,
+                    0.095
+                ]
+            },
+            "seiten": {
+                "flat": {
+                    "requests": 2000,
+                    "p50_ms": 0.218,
+                    "p95_ms": 0.281,
+                    "p99_ms": 0.372,
+                    "cpu_ms": 0.085,
+                    "peak_mb": 2
+                },
+                "nested": {
+                    "requests": 2000,
+                    "p50_ms": 0.221,
+                    "p95_ms": 0.298,
+                    "p99_ms": 0.429,
+                    "cpu_ms": 0.087,
+                    "peak_mb": 2
+                },
+                "deep": {
+                    "requests": 2000,
+                    "p50_ms": 0.233,
+                    "p95_ms": 0.348,
+                    "p99_ms": 0.492,
+                    "cpu_ms": 0.09,
+                    "peak_mb": 2
+                }
+            }
+        },
+        "v5": {
+            "label": "Obergrenze",
+            "requests": 30000,
+            "p50_ms": 0.15,
+            "p95_ms": 0.261,
+            "p99_ms": 0.466,
+            "cpu_ms": 0.029,
+            "peak_mb": 2,
+            "req_pro_cpu_sekunde": 34482.8,
+            "spannweite": {
+                "p95_ms": [
+                    0.229,
+                    0.376
+                ],
+                "cpu_ms": [
+                    0.029,
+                    0.032
+                ]
+            },
+            "seiten": {
+                "flat": {
+                    "requests": 2000,
+                    "p50_ms": 0.146,
+                    "p95_ms": 0.213,
+                    "p99_ms": 0.309,
+                    "cpu_ms": 0.029,
+                    "peak_mb": 2
+                },
+                "nested": {
+                    "requests": 2000,
+                    "p50_ms": 0.146,
+                    "p95_ms": 0.216,
+                    "p99_ms": 0.338,
+                    "cpu_ms": 0.029,
+                    "peak_mb": 2
+                },
+                "deep": {
+                    "requests": 2000,
+                    "p50_ms": 0.158,
+                    "p95_ms": 0.396,
+                    "p99_ms": 0.624,
+                    "cpu_ms": 0.03,
+                    "peak_mb": 2
+                }
+            }
+        }
+    },
+    "delta_v4_zu_v3": {
+        "p95_prozent": -7.42,
+        "p95_je_durchgang": [
+            0,
+            -17.51,
+            7.58,
+            -19.95,
+            -7.42
+        ],
+        "p95_robust": false,
+        "cpu_prozent": -3.33,
+        "cpu_je_durchgang": [
+            -2.2,
+            -5.94,
+            0,
+            -7.45,
+            -3.33
+        ],
+        "cpu_robust": true
+    },
+    "pro_durchgang": {
+        "run1": {
+            "v1": {
+                "requests": 6000,
+                "p50_ms": 0.412,
+                "p95_ms": 0.708,
+                "p99_ms": 0.908,
+                "cpu_ms": 0.189,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.362,
+                        "p95_ms": 0.61,
+                        "p99_ms": 0.752,
+                        "cpu_ms": 0.16,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.407,
+                        "p95_ms": 0.704,
+                        "p99_ms": 0.903,
+                        "cpu_ms": 0.187,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.471,
+                        "p95_ms": 0.759,
+                        "p99_ms": 0.936,
+                        "cpu_ms": 0.211,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v2": {
+                "requests": 6000,
+                "p50_ms": 0.236,
+                "p95_ms": 0.395,
+                "p99_ms": 0.752,
+                "cpu_ms": 0.092,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.231,
+                        "p95_ms": 0.403,
+                        "p99_ms": 0.701,
+                        "cpu_ms": 0.089,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.234,
+                        "p95_ms": 0.446,
+                        "p99_ms": 1.128,
+                        "cpu_ms": 0.091,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.244,
+                        "p95_ms": 0.354,
+                        "p99_ms": 0.523,
+                        "cpu_ms": 0.095,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v3": {
+                "requests": 6000,
+                "p50_ms": 0.233,
+                "p95_ms": 0.334,
+                "p99_ms": 0.469,
+                "cpu_ms": 0.091,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.227,
+                        "p95_ms": 0.327,
+                        "p99_ms": 0.427,
+                        "cpu_ms": 0.087,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.237,
+                        "p95_ms": 0.33,
+                        "p99_ms": 0.457,
+                        "cpu_ms": 0.093,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.235,
+                        "p95_ms": 0.351,
+                        "p99_ms": 0.51,
+                        "cpu_ms": 0.092,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v4": {
+                "requests": 6000,
+                "p50_ms": 0.231,
+                "p95_ms": 0.334,
+                "p99_ms": 0.475,
+                "cpu_ms": 0.089,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.226,
+                        "p95_ms": 0.325,
+                        "p99_ms": 0.474,
+                        "cpu_ms": 0.086,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.227,
+                        "p95_ms": 0.323,
+                        "p99_ms": 0.473,
+                        "cpu_ms": 0.088,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.241,
+                        "p95_ms": 0.351,
+                        "p99_ms": 0.484,
+                        "cpu_ms": 0.092,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v5": {
+                "requests": 6000,
+                "p50_ms": 0.167,
+                "p95_ms": 0.376,
+                "p99_ms": 0.609,
+                "cpu_ms": 0.032,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.154,
+                        "p95_ms": 0.317,
+                        "p99_ms": 0.567,
+                        "cpu_ms": 0.03,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.179,
+                        "p95_ms": 0.464,
+                        "p99_ms": 0.698,
+                        "cpu_ms": 0.034,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.17,
+                        "p95_ms": 0.298,
+                        "p99_ms": 0.482,
+                        "cpu_ms": 0.033,
+                        "peak_mb": 2
+                    }
+                }
+            }
+        },
+        "run2": {
+            "v1": {
+                "requests": 6000,
+                "p50_ms": 0.621,
+                "p95_ms": 1.071,
+                "p99_ms": 1.5,
+                "cpu_ms": 0.245,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.51,
+                        "p95_ms": 0.908,
+                        "p99_ms": 1.259,
+                        "cpu_ms": 0.198,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.651,
+                        "p95_ms": 1.055,
+                        "p99_ms": 1.333,
+                        "cpu_ms": 0.254,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.69,
+                        "p95_ms": 1.22,
+                        "p99_ms": 1.907,
+                        "cpu_ms": 0.276,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v2": {
+                "requests": 6000,
+                "p50_ms": 0.275,
+                "p95_ms": 0.619,
+                "p99_ms": 0.977,
+                "cpu_ms": 0.104,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.276,
+                        "p95_ms": 0.637,
+                        "p99_ms": 1.013,
+                        "cpu_ms": 0.102,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.283,
+                        "p95_ms": 0.66,
+                        "p99_ms": 1.014,
+                        "cpu_ms": 0.107,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.265,
+                        "p95_ms": 0.552,
+                        "p99_ms": 0.893,
+                        "cpu_ms": 0.103,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v3": {
+                "requests": 6000,
+                "p50_ms": 0.263,
+                "p95_ms": 0.514,
+                "p99_ms": 0.798,
+                "cpu_ms": 0.101,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.257,
+                        "p95_ms": 0.542,
+                        "p99_ms": 0.966,
+                        "cpu_ms": 0.097,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.258,
+                        "p95_ms": 0.522,
+                        "p99_ms": 0.859,
+                        "cpu_ms": 0.099,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.277,
+                        "p95_ms": 0.476,
+                        "p99_ms": 0.678,
+                        "cpu_ms": 0.106,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v4": {
+                "requests": 6000,
+                "p50_ms": 0.249,
+                "p95_ms": 0.424,
+                "p99_ms": 0.649,
+                "cpu_ms": 0.095,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.249,
+                        "p95_ms": 0.38,
+                        "p99_ms": 0.544,
+                        "cpu_ms": 0.094,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.251,
+                        "p95_ms": 0.491,
+                        "p99_ms": 0.727,
+                        "cpu_ms": 0.098,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.247,
+                        "p95_ms": 0.398,
+                        "p99_ms": 0.613,
+                        "cpu_ms": 0.093,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v5": {
+                "requests": 6000,
+                "p50_ms": 0.156,
+                "p95_ms": 0.287,
+                "p99_ms": 0.466,
+                "cpu_ms": 0.03,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.177,
+                        "p95_ms": 0.334,
+                        "p99_ms": 0.498,
+                        "cpu_ms": 0.035,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.15,
+                        "p95_ms": 0.267,
+                        "p99_ms": 0.48,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.152,
+                        "p95_ms": 0.224,
+                        "p99_ms": 0.394,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    }
+                }
+            }
+        },
+        "run3": {
+            "v1": {
+                "requests": 6000,
+                "p50_ms": 0.449,
+                "p95_ms": 0.755,
+                "p99_ms": 0.942,
+                "cpu_ms": 0.195,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.415,
+                        "p95_ms": 0.759,
+                        "p99_ms": 0.97,
+                        "cpu_ms": 0.174,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.459,
+                        "p95_ms": 0.774,
+                        "p99_ms": 0.952,
+                        "cpu_ms": 0.199,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.466,
+                        "p95_ms": 0.737,
+                        "p99_ms": 0.872,
+                        "cpu_ms": 0.207,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v2": {
+                "requests": 6000,
+                "p50_ms": 0.236,
+                "p95_ms": 0.34,
+                "p99_ms": 0.487,
+                "cpu_ms": 0.091,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.244,
+                        "p95_ms": 0.372,
+                        "p99_ms": 0.572,
+                        "cpu_ms": 0.092,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.232,
+                        "p95_ms": 0.317,
+                        "p99_ms": 0.417,
+                        "cpu_ms": 0.089,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.233,
+                        "p95_ms": 0.329,
+                        "p99_ms": 0.469,
+                        "cpu_ms": 0.092,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v3": {
+                "requests": 6000,
+                "p50_ms": 0.232,
+                "p95_ms": 0.33,
+                "p99_ms": 0.446,
+                "cpu_ms": 0.09,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.231,
+                        "p95_ms": 0.339,
+                        "p99_ms": 0.496,
+                        "cpu_ms": 0.088,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.233,
+                        "p95_ms": 0.331,
+                        "p99_ms": 0.412,
+                        "cpu_ms": 0.092,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.231,
+                        "p95_ms": 0.315,
+                        "p99_ms": 0.406,
+                        "cpu_ms": 0.091,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v4": {
+                "requests": 6000,
+                "p50_ms": 0.238,
+                "p95_ms": 0.355,
+                "p99_ms": 0.539,
+                "cpu_ms": 0.09,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.23,
+                        "p95_ms": 0.325,
+                        "p99_ms": 0.413,
+                        "cpu_ms": 0.087,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.246,
+                        "p95_ms": 0.413,
+                        "p99_ms": 0.69,
+                        "cpu_ms": 0.094,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.238,
+                        "p95_ms": 0.351,
+                        "p99_ms": 0.5,
+                        "cpu_ms": 0.092,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v5": {
+                "requests": 6000,
+                "p50_ms": 0.15,
+                "p95_ms": 0.256,
+                "p99_ms": 0.444,
+                "cpu_ms": 0.029,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.156,
+                        "p95_ms": 0.251,
+                        "p99_ms": 0.356,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.141,
+                        "p95_ms": 0.22,
+                        "p99_ms": 0.361,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.161,
+                        "p95_ms": 0.302,
+                        "p99_ms": 0.566,
+                        "cpu_ms": 0.03,
+                        "peak_mb": 2
+                    }
+                }
+            }
+        },
+        "run4": {
+            "v1": {
+                "requests": 6000,
+                "p50_ms": 0.455,
+                "p95_ms": 0.766,
+                "p99_ms": 0.987,
+                "cpu_ms": 0.199,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.443,
+                        "p95_ms": 0.788,
+                        "p99_ms": 0.933,
+                        "cpu_ms": 0.184,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.419,
+                        "p95_ms": 0.623,
+                        "p99_ms": 0.762,
+                        "cpu_ms": 0.191,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.505,
+                        "p95_ms": 0.836,
+                        "p99_ms": 1.095,
+                        "cpu_ms": 0.22,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v2": {
+                "requests": 6000,
+                "p50_ms": 0.242,
+                "p95_ms": 0.376,
+                "p99_ms": 0.571,
+                "cpu_ms": 0.094,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.24,
+                        "p95_ms": 0.375,
+                        "p99_ms": 0.568,
+                        "cpu_ms": 0.09,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.247,
+                        "p95_ms": 0.377,
+                        "p99_ms": 0.576,
+                        "cpu_ms": 0.097,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.239,
+                        "p95_ms": 0.367,
+                        "p99_ms": 0.568,
+                        "cpu_ms": 0.094,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v3": {
+                "requests": 6000,
+                "p50_ms": 0.245,
+                "p95_ms": 0.406,
+                "p99_ms": 0.623,
+                "cpu_ms": 0.094,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.247,
+                        "p95_ms": 0.442,
+                        "p99_ms": 0.631,
+                        "cpu_ms": 0.093,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.249,
+                        "p95_ms": 0.457,
+                        "p99_ms": 0.704,
+                        "cpu_ms": 0.096,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.238,
+                        "p95_ms": 0.334,
+                        "p99_ms": 0.474,
+                        "cpu_ms": 0.093,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v4": {
+                "requests": 6000,
+                "p50_ms": 0.224,
+                "p95_ms": 0.325,
+                "p99_ms": 0.471,
+                "cpu_ms": 0.087,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.222,
+                        "p95_ms": 0.335,
+                        "p99_ms": 0.499,
+                        "cpu_ms": 0.085,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.224,
+                        "p95_ms": 0.322,
+                        "p99_ms": 0.437,
+                        "cpu_ms": 0.087,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.225,
+                        "p95_ms": 0.313,
+                        "p99_ms": 0.466,
+                        "cpu_ms": 0.088,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v5": {
+                "requests": 6000,
+                "p50_ms": 0.145,
+                "p95_ms": 0.229,
+                "p99_ms": 0.399,
+                "cpu_ms": 0.029,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.144,
+                        "p95_ms": 0.212,
+                        "p99_ms": 0.347,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.145,
+                        "p95_ms": 0.229,
+                        "p99_ms": 0.418,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.147,
+                        "p95_ms": 0.242,
+                        "p99_ms": 0.404,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    }
+                }
+            }
+        },
+        "run5": {
+            "v1": {
+                "requests": 6000,
+                "p50_ms": 0.446,
+                "p95_ms": 0.744,
+                "p99_ms": 0.953,
+                "cpu_ms": 0.198,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.414,
+                        "p95_ms": 0.734,
+                        "p99_ms": 0.947,
+                        "cpu_ms": 0.175,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.434,
+                        "p95_ms": 0.641,
+                        "p99_ms": 0.872,
+                        "cpu_ms": 0.195,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.486,
+                        "p95_ms": 0.807,
+                        "p99_ms": 1.006,
+                        "cpu_ms": 0.214,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v2": {
+                "requests": 6000,
+                "p50_ms": 0.234,
+                "p95_ms": 0.349,
+                "p99_ms": 0.547,
+                "cpu_ms": 0.091,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.242,
+                        "p95_ms": 0.378,
+                        "p99_ms": 0.565,
+                        "cpu_ms": 0.091,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.228,
+                        "p95_ms": 0.324,
+                        "p99_ms": 0.51,
+                        "cpu_ms": 0.09,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.235,
+                        "p95_ms": 0.347,
+                        "p99_ms": 0.511,
+                        "cpu_ms": 0.092,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v3": {
+                "requests": 6000,
+                "p50_ms": 0.231,
+                "p95_ms": 0.337,
+                "p99_ms": 0.433,
+                "cpu_ms": 0.09,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.229,
+                        "p95_ms": 0.326,
+                        "p99_ms": 0.427,
+                        "cpu_ms": 0.088,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.231,
+                        "p95_ms": 0.328,
+                        "p99_ms": 0.406,
+                        "cpu_ms": 0.09,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.232,
+                        "p95_ms": 0.353,
+                        "p99_ms": 0.472,
+                        "cpu_ms": 0.093,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v4": {
+                "requests": 6000,
+                "p50_ms": 0.223,
+                "p95_ms": 0.312,
+                "p99_ms": 0.444,
+                "cpu_ms": 0.087,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.218,
+                        "p95_ms": 0.281,
+                        "p99_ms": 0.372,
+                        "cpu_ms": 0.085,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.221,
+                        "p95_ms": 0.298,
+                        "p99_ms": 0.429,
+                        "cpu_ms": 0.087,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.233,
+                        "p95_ms": 0.348,
+                        "p99_ms": 0.492,
+                        "cpu_ms": 0.09,
+                        "peak_mb": 2
+                    }
+                }
+            },
+            "v5": {
+                "requests": 6000,
+                "p50_ms": 0.149,
+                "p95_ms": 0.261,
+                "p99_ms": 0.48,
+                "cpu_ms": 0.029,
+                "peak_mb": 2,
+                "seiten": {
+                    "flat": {
+                        "requests": 2000,
+                        "p50_ms": 0.146,
+                        "p95_ms": 0.213,
+                        "p99_ms": 0.309,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    },
+                    "nested": {
+                        "requests": 2000,
+                        "p50_ms": 0.146,
+                        "p95_ms": 0.216,
+                        "p99_ms": 0.338,
+                        "cpu_ms": 0.029,
+                        "peak_mb": 2
+                    },
+                    "deep": {
+                        "requests": 2000,
+                        "p50_ms": 0.158,
+                        "p95_ms": 0.396,
+                        "p99_ms": 0.624,
+                        "cpu_ms": 0.03,
+                        "peak_mb": 2
+                    }
+                }
+            }
+        }
+    },
+    "output_identisch": {
+        "flat (v4)": true,
+        "flat (v5)": true,
+        "nested (v4)": true,
+        "nested (v5)": true,
+        "deep (v4)": true,
+        "deep (v5)": true
+    },
+    "einbettung": {
+        "eingebettet": 21,
+        "belassen": 5,
+        "quote": "21/26"
+    },
+    "energie": {
+        "berechnet": true,
+        "parameter": {
+            "wh_pro_cpu_sekunde": 0.000972,
+            "pue": 1.54,
+            "g_co2_pro_kwh": 344
+        },
+        "quellen": {
+            "wh_per_cpu_second": "Cloud Carbon Footprint, Methodology: 3,5 W je vCPU unter Volllast (AWS-Durchschnitt, abgeleitet aus der SPECpower-Datenbank). 3,5 W x 1 s = 3,5 Ws = 0,000972 Wh je CPU-Sekunde. https://www.cloudcarbonfootprint.org/docs/methodology/",
+            "pue": "Uptime Institute, Global Data Center Survey 2025: weltweiter Durchschnitt 1,54. https://uptimeinstitute.com/resources/research-and-reports/uptime-institute-global-data-center-survey-results-2025",
+            "g_co2_per_kwh": "Umweltbundesamt: 344 g CO2 je kWh im deutschen Strommix 2025. https://www.umweltbundesamt.de/themen/co2-emissionen-pro-kilowattstunde-strom-2025-nur"
+        },
+        "v3": {
+            "cpu_sekunden_je_million": 91,
+            "wh_je_request": 1.362e-7,
+            "wh_je_million": 0.136,
+            "g_co2_je_million": 0.047
+        },
+        "v4": {
+            "cpu_sekunden_je_million": 89,
+            "wh_je_request": 1.332e-7,
+            "wh_je_million": 0.133,
+            "g_co2_je_million": 0.046
+        },
+        "ersparnis_wh_je_million": 0.003,
+        "ersparnis_g_co2_je_million": 0.001
+    },
+    "kriterium": {
+        "formulierung": "mindestens 5 % Verbesserung bei p95 gegenueber Variante 3, bei byte-identischem Output",
+        "delta_p95": -7.42,
+        "output_identisch": true,
+        "erfuellt": false,
+        "p95_robust": false,
+        "hinweis": "Das Vorzeichen des p95-Unterschieds wechselt zwischen den Durchgaengen. Der Wert traegt keine Aussage - als Kennzahl die CPU-Zeit berichten."
+    },
+    "aufloesungshinweis": "Der CPU-Unterschied ist richtungsstabil, aber klein: in 1 von 5 Durchgaengen war er nicht mehr aufloesbar (exakt 0,00 %). Als Groessenordnung berichten, nicht als exakte Zahl.",
+    "obergrenze": {
+        "beschreibung": "Variante 5 gegenueber 3: maximal moegliche Einsparung durch vollstaendige Ergebnis-Wiederverwendung. Keine Implementierung, sondern eine Schranke - echtes Fragment-Caching muss den Cache lesen und dynamische Loecher fuellen und liegt darueber.",
+        "cpu_prozent": -67.78,
+        "cpu_je_durchgang": [
+            -64.84,
+            -70.3,
+            -67.78,
+            -69.15,
+            -67.78
+        ],
+        "robust": true,
+        "anteil_realisiert_prozent": 4.9
+    }
+}

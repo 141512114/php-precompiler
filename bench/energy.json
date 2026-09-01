@@ -1,11 +1,19 @@
 {
-  "_hinweis": "Diese drei Kennzahlen entscheiden ueber den gesamten Nachhaltigkeitsteil. Sie muessen belegt sein - jede Zahl hier braucht einen Eintrag in 'quellen'. Solange ein Wert null ist, laesst report.php die Energie-Hochrechnung aus.",
-  "wh_per_cpu_second": null,
-  "pue": null,
-  "g_co2_per_kwh": null,
+  "_hinweis": "Diese drei Kennzahlen tragen den gesamten Nachhaltigkeitsteil. Die Werte sind recherchiert, aber vor der Abgabe zu pruefen und im Paper korrekt zu zitieren. Jede Zahl braucht einen Eintrag in 'quellen'.",
+
+  "wh_per_cpu_second": 0.000972,
+  "pue": 1.54,
+  "g_co2_per_kwh": 344,
+
   "quellen": {
-    "wh_per_cpu_second": "",
-    "pue": "",
-    "g_co2_per_kwh": ""
-  }
+    "wh_per_cpu_second": "Cloud Carbon Footprint, Methodology: 3,5 W je vCPU unter Volllast (AWS-Durchschnitt, abgeleitet aus der SPECpower-Datenbank). 3,5 W x 1 s = 3,5 Ws = 0,000972 Wh je CPU-Sekunde. https://www.cloudcarbonfootprint.org/docs/methodology/",
+    "pue": "Uptime Institute, Global Data Center Survey 2025: weltweiter Durchschnitt 1,54. https://uptimeinstitute.com/resources/research-and-reports/uptime-institute-global-data-center-survey-results-2025",
+    "g_co2_per_kwh": "Umweltbundesamt: 344 g CO2 je kWh im deutschen Strommix 2025. https://www.umweltbundesamt.de/themen/co2-emissionen-pro-kilowattstunde-strom-2025-nur"
+  },
+
+  "_annahmen": [
+    "Angesetzt wird die Leistungsaufnahme unter Volllast, weil eine gemessene CPU-Sekunde per Definition belegte Rechenzeit ist.",
+    "Die Grundlast des Servers (Leerlaufaufnahme, rund 0,74 W je vCPU) ist NICHT enthalten - sie faellt unabhaengig vom einzelnen Request an und liesse sich nur ueber eine Auslastungsannahme zurechnen.",
+    "Speicher, Netzwerk und Endgeraet bleiben unberuecksichtigt. Die Hochrechnung bildet den serverseitigen Rechenanteil ab, nicht den Fussabdruck eines Seitenaufrufs."
+  ]
 }

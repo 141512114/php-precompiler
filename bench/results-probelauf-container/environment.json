@@ -1,0 +1,13 @@
+{
+  "php": "8.4.21",
+  "opcache_verfuegbar": true,
+  "server": "php -S (eingebauter Server)",
+  "apache": "nicht ermittelt",
+  "uname": "Linux 6.18.44-fc-v22 x86_64",
+  "requests_je_messpunkt": 2000,
+  "warmup": 100,
+  "durchgaenge": 5,
+  "nebenlaeufigkeit": 1,
+  "seiten": 3,
+  "zeitpunkt": "2026-09-01T17:48:08Z"
+}

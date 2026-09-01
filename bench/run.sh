@@ -6,6 +6,11 @@
 #   2  OPcache an                           Quellkorpus   <- faire Baseline
 #   3  OPcache an + Preloading              Quellkorpus   <- Referenz des Kriteriums
 #   4  OPcache an + Preloading + Precompiler  Kompilat
+#   5  Obergrenze: PHP gibt nur noch das fertige Ergebnis aus  vorgerendert
+#
+# Variante 5 ist keine Implementierung, sondern eine Schranke. Sie beziffert,
+# was vollstaendige Ergebnis-Wiederverwendung hoechstens einsparen koennte -
+# und damit, welchen Anteil davon der Precompiler tatsaechlich realisiert.
 #
 # Jede Variante laeuft in einem eigenen PHP-Prozess mit eigenen -d-Flags.
 # Bewusst nicht gegen den laufenden Apache: ein Neustart je Variante wuerde in
@@ -35,10 +40,12 @@ PAGES=( flat nested deep )
 command -v php >/dev/null || { echo "php nicht gefunden."; exit 1; }
 php -r 'exit(extension_loaded("curl")?0:1);' || { echo "PHP-Erweiterung curl fehlt."; exit 1; }
 
-if [ ! -d "$ROOT/bench/app-compiled" ]; then
-    echo "bench/app-compiled fehlt - erst 'bash bench/build.sh' ausfuehren."
-    exit 1
-fi
+for d in app-compiled app-static; do
+    if [ ! -d "$ROOT/bench/$d" ]; then
+        echo "bench/$d fehlt - erst 'bash bench/build.sh' ausfuehren."
+        exit 1
+    fi
+done
 
 rm -rf "$RAWROOT"
 mkdir -p "$RAWROOT"
@@ -133,6 +140,7 @@ for RUN in $( seq 1 "$REPEATS" ); do
     run_variant v2 "$ROOT/bench/app"          $OPC_ON
     run_variant v3 "$ROOT/bench/app"          $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload.php"
     run_variant v4 "$ROOT/bench/app-compiled" $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-compiled.php"
+    run_variant v5 "$ROOT/bench/app-static"   $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-static.php"
 
 done
 

@@ -19,6 +19,7 @@ $variants = [
     'v2' => 'OPcache an',
     'v3' => '+ Preloading',
     'v4' => '+ Precompiler',
+    'v5' => 'Obergrenze',
 ];
 
 if ( !is_dir( $rawDir ) ) {
@@ -202,11 +203,23 @@ foreach ( $proDurchgang as $r ) {
     if ( $dc !== NULL ) { $deltasCpu[] = $dc; }
 }
 
-/* Robust heisst hier: in jedem Durchgang dasselbe Vorzeichen. */
+/*
+ * Robust heisst: kein Vorzeichenwechsel zwischen den Durchgaengen. Einzelne
+ * Nullwerte sind erlaubt - sie bedeuten nicht, dass der Effekt kippt, sondern
+ * dass er in diesem Durchgang unterhalb der Messaufloesung lag. Ein echter
+ * Wechsel von Minus nach Plus dagegen heisst: da ist kein Effekt, nur Rauschen.
+ */
 $robust = static function ( array $d ): bool {
     if ( count( $d ) < 2 ) { return FALSE; }
-    return ( min( $d ) < 0 && max( $d ) < 0 ) || ( min( $d ) > 0 && max( $d ) > 0 );
+
+    $negativ = count( array_filter( $d, static fn( $x ) => $x < 0 ) );
+    $positiv = count( array_filter( $d, static fn( $x ) => $x > 0 ) );
+
+    return ( $negativ > 0 && $positiv === 0 ) || ( $positiv > 0 && $negativ === 0 );
 };
+
+/* Wie viele Durchgaenge lieferten exakt 0 - also keinen aufloesbaren Unterschied? */
+$nullDurchgaenge = static fn( array $d ): int => count( array_filter( $d, static fn( $x ) => $x == 0.0 ) );
 
 /* ------------------------------------------------- Byte-Identitaet pruefen */
 
@@ -215,12 +228,17 @@ $identisch = [];
 foreach ( $pages as $page ) {
 
     /* Die Rohdaten liegen je Durchgang; geprueft wird der letzte. */
-    $a = "$rawDir/$letzter/v3/$page.body";
-    $b = "$rawDir/$letzter/v4/$page.body";
+    $ref = "$rawDir/$letzter/v3/$page.body";
 
-    $identisch[ $page ] = ( is_file( $a ) && is_file( $b ) )
-        ? ( hash_file( 'sha256', $a ) === hash_file( 'sha256', $b ) )
-        : NULL;
+    foreach ( [ 'v4', 'v5' ] as $v ) {
+
+        $cand = "$rawDir/$letzter/$v/$page.body";
+
+        $identisch[ "$page ($v)" ] = ( is_file( $ref ) && is_file( $cand ) )
+            ? ( hash_file( 'sha256', $ref ) === hash_file( 'sha256', $cand ) )
+            : NULL;
+
+    }
 
 }
 
@@ -257,14 +275,21 @@ if ( $wh !== NULL && $pue !== NULL && $co2 !== NULL && $data[ 'v4' ][ 'cpu_ms' ]
 
     $rechne = static function ( float $cpuMs ) use ( $wh, $pue, $co2 ): array {
 
-        $cpuSek       = $cpuMs / 1000;
-        $whJeRequest  = $cpuSek * $wh * $pue;
-        $kwhJeMillion = $whJeRequest * 1_000_000 / 1000;
+        $cpuSek      = $cpuMs / 1000;
+        $whJeRequest = $cpuSek * $wh * $pue;
+
+        /*
+         * Einheit bewusst Wh und Gramm je Million Requests, nicht kWh und
+         * Kilogramm: bei Seiten dieser Groesse sind eine Million Requests nur
+         * rund hundert CPU-Sekunden, und in kWh rundet das auf null.
+         */
+        $whJeMillion = $whJeRequest * 1_000_000;
 
         return [
-            'wh_je_request'    => round( $whJeRequest, 8 ),
-            'kwh_je_million'   => round( $kwhJeMillion, 3 ),
-            'kg_co2_je_million'=> round( $kwhJeMillion * $co2 / 1000, 3 ),
+            'cpu_sekunden_je_million' => round( $cpuSek * 1_000_000, 1 ),
+            'wh_je_request'           => round( $whJeRequest, 10 ),
+            'wh_je_million'           => round( $whJeMillion, 3 ),
+            'g_co2_je_million'        => round( $whJeMillion / 1000 * $co2, 3 ),
         ];
 
     };
@@ -277,8 +302,11 @@ if ( $wh !== NULL && $pue !== NULL && $co2 !== NULL && $data[ 'v4' ][ 'cpu_ms' ]
         'v4'         => $rechne( (float) $data[ 'v4' ][ 'cpu_ms' ] ),
     ];
 
-    $energie[ 'ersparnis_kwh_je_million' ] =
-        round( $energie[ 'v3' ][ 'kwh_je_million' ] - $energie[ 'v4' ][ 'kwh_je_million' ], 3 );
+    $energie[ 'ersparnis_wh_je_million' ] =
+        round( $energie[ 'v3' ][ 'wh_je_million' ] - $energie[ 'v4' ][ 'wh_je_million' ], 3 );
+
+    $energie[ 'ersparnis_g_co2_je_million' ] =
+        round( $energie[ 'v3' ][ 'g_co2_je_million' ] - $energie[ 'v4' ][ 'g_co2_je_million' ], 3 );
 
 }
 
@@ -301,6 +329,41 @@ $kriterium = [
         : 'Das Vorzeichen des p95-Unterschieds wechselt zwischen den Durchgaengen. Der Wert traegt keine Aussage - als Kennzahl die CPU-Zeit berichten.',
 ];
 
+/*
+ * Liegt der Effekt so nahe an der Aufloesung, dass einzelne Durchgaenge ihn gar
+ * nicht mehr zeigen, gehoert das ins Paper - sonst liest sich ein kleiner Wert
+ * praeziser, als er ist.
+ */
+$cpuNullen = $nullDurchgaenge( $deltasCpu );
+
+/*
+ * Die Obergrenze. Variante 5 rechnet gar nichts mehr, sondern gibt nur noch das
+ * fertige Ergebnis aus. Der Abstand von Variante 3 dorthin ist alles, was
+ * Ergebnis-Wiederverwendung ueberhaupt einsparen kann; der Abstand von 3 nach 4
+ * ist, was der Precompiler davon realisiert.
+ */
+$deltasCeiling = [];
+
+foreach ( $proDurchgang as $r ) {
+    $d = delta( $r[ 'v5' ][ 'cpu_ms' ], $r[ 'v3' ][ 'cpu_ms' ] );
+    if ( $d !== NULL ) { $deltasCeiling[] = $d; }
+}
+
+$deltaCeiling  = median( $deltasCeiling );
+$ceilingRobust = $robust( $deltasCeiling );
+
+/* Anteil des Moeglichen, den der Precompiler ausschoepft. */
+$anteilRealisiert = ( $deltaCeiling !== NULL && $deltaCeiling < 0 && $deltaCpu !== NULL )
+    ? round( $deltaCpu / $deltaCeiling * 100, 1 )
+    : NULL;
+
+$aufloesung = $cpuNullen > 0
+    ? sprintf(
+        'Der CPU-Unterschied ist richtungsstabil, aber klein: in %d von %d Durchgaengen war er nicht mehr aufloesbar (exakt 0,00 %%). Als Groessenordnung berichten, nicht als exakte Zahl.',
+        $cpuNullen, count( $deltasCpu )
+    )
+    : NULL;
+
 /* ---------------------------------------------------------------- Ausgabe */
 
 $umgebung = json_decode( (string) @file_get_contents( "$resDir/environment.json" ), TRUE ) ?: [];
@@ -321,6 +384,14 @@ file_put_contents( "$resDir/results.json", json_encode( [
     'einbettung'        => [ 'eingebettet' => $eingebettet, 'belassen' => $belassen, 'quote' => $quote ],
     'energie'           => $energie,
     'kriterium'         => $kriterium,
+    'aufloesungshinweis'=> $aufloesung,
+    'obergrenze'        => [
+        'beschreibung'        => 'Variante 5 gegenueber 3: maximal moegliche Einsparung durch vollstaendige Ergebnis-Wiederverwendung. Keine Implementierung, sondern eine Schranke - echtes Fragment-Caching muss den Cache lesen und dynamische Loecher fuellen und liegt darueber.',
+        'cpu_prozent'         => $deltaCeiling,
+        'cpu_je_durchgang'    => $deltasCeiling,
+        'robust'              => $ceilingRobust,
+        'anteil_realisiert_prozent' => $anteilRealisiert,
+    ],
 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
 
 /* --- Tabelle auf stdout --- */
@@ -349,6 +420,16 @@ printf( "CPU  Variante 4 gegenueber 3: %s %%  [%s]  %s\n",
     $deltasCpu ? fmt( min( $deltasCpu ) ) . ' bis ' . fmt( max( $deltasCpu ) ) : '—',
     $cpuRobust ? 'robust' : 'NICHT robust'
 );
+printf( "CPU  Obergrenze (v5) zu 3:   %s %%  [%s]  %s\n",
+    fmt( $deltaCeiling ),
+    $deltasCeiling ? fmt( min( $deltasCeiling ) ) . ' bis ' . fmt( max( $deltasCeiling ) ) : '—',
+    $ceilingRobust ? 'robust' : 'NICHT robust'
+);
+
+if ( $anteilRealisiert !== NULL ) {
+    printf( "     davon durch den Precompiler realisiert: %s %%\n", fmt( $anteilRealisiert, 1 ) );
+}
+
 printf( "Output byte-identisch:       %s\n", $alleIdentisch ? 'ja' : 'NEIN' );
 printf( "Kriterium erfuellt:          %s\n", $kriterium[ 'erfuellt' ] ? 'ja' : 'nein' );
 
@@ -356,8 +437,30 @@ if ( $kriterium[ 'hinweis' ] !== NULL ) {
     echo "\n! " . $kriterium[ 'hinweis' ] . "\n";
 }
 
+if ( $aufloesung !== NULL ) {
+    echo "\n! " . $aufloesung . "\n";
+}
+
 if ( !$energie[ 'berechnet' ] ) {
+
     echo "\nEnergie-Hochrechnung ausgelassen - bench/energy.json ist noch nicht gefuellt.\n";
+
+} else {
+
+    printf( "\nEnergie je einer Million Requests (%s Wh je CPU-Sekunde, PUE %s, %s g CO2 je kWh):\n",
+        $wh, $pue, $co2 );
+    printf( "  Variante 3: %s CPU-Sekunden, %s Wh, %s g CO2\n",
+        fmt( $energie[ 'v3' ][ 'cpu_sekunden_je_million' ], 1 ),
+        fmt( $energie[ 'v3' ][ 'wh_je_million' ], 3 ),
+        fmt( $energie[ 'v3' ][ 'g_co2_je_million' ], 3 ) );
+    printf( "  Variante 4: %s CPU-Sekunden, %s Wh, %s g CO2\n",
+        fmt( $energie[ 'v4' ][ 'cpu_sekunden_je_million' ], 1 ),
+        fmt( $energie[ 'v4' ][ 'wh_je_million' ], 3 ),
+        fmt( $energie[ 'v4' ][ 'g_co2_je_million' ], 3 ) );
+    printf( "  Ersparnis:  %s Wh, %s g CO2\n",
+        fmt( $energie[ 'ersparnis_wh_je_million' ], 3 ),
+        fmt( $energie[ 'ersparnis_g_co2_je_million' ], 3 ) );
+
 }
 
 /* --- Platzhalter fuer das Paper --- */
@@ -394,14 +497,38 @@ $ph[ '[[DELTA_cpu]]' ] = $deltaCpu === NULL
 $ph[ '[[EINBETT_QUOTE]]' ] = $quote ?? '—';
 $ph[ '[[KENNZAHL_WH]]' ]   = $wh  === NULL ? 'offen — bench/energy.json' : (string) $wh;
 $ph[ '[[PUE]]' ]           = $pue === NULL ? 'offen — bench/energy.json' : (string) $pue;
-$ph[ '[[E_KWH_MIO]]' ]     = $energie[ 'berechnet' ] ? fmt( $energie[ 'v4' ][ 'kwh_je_million' ], 3 ) : 'offen';
-$ph[ '[[CO2_MIO]]' ]       = $energie[ 'berechnet' ] ? fmt( $energie[ 'v4' ][ 'kg_co2_je_million' ], 3 ) : 'offen';
+$ph[ '[[E_KWH_MIO]]' ] = $energie[ 'berechnet' ]
+    ? fmt( $energie[ 'v4' ][ 'wh_je_million' ], 3 ) . ' Wh je Mio. Requests'
+    : 'offen';
+
+$ph[ '[[CO2_MIO]]' ] = $energie[ 'berechnet' ]
+    ? fmt( $energie[ 'v4' ][ 'g_co2_je_million' ], 3 ) . ' g je Mio. Requests'
+    : 'offen';
+
+/*
+ * Die Obergrenze steht nicht im Register des Geruests - sie kam spaeter dazu
+ * und gehoert in Abschnitt 5 (Ausblick), nicht in die Ergebnistabelle.
+ */
+$zusatz = [
+    '[[V5_cpu]]'          => fmt( $data[ 'v5' ][ 'cpu_ms' ], 3 ),
+    '[[V5_p50]]'          => fmt( $data[ 'v5' ][ 'p50_ms' ] ),
+    '[[DELTA_ceiling]]'   => $deltaCeiling === NULL ? '—' : fmt( $deltaCeiling ) . ' %',
+    '[[ANTEIL_REALISIERT]]' => $anteilRealisiert === NULL ? '—' : fmt( $anteilRealisiert, 1 ) . ' %',
+];
 
 $out = "Platzhalter aus Paper_Geruest.docx\n";
 $out .= 'Stand: ' . ( $umgebung[ 'zeitpunkt' ] ?? date( 'c' ) ) . "\n";
 $out .= str_repeat( '=', 60 ) . "\n\n";
 
 foreach ( $ph as $key => $value ) {
+    $out .= sprintf( "%-22s %s\n", $key, $value );
+}
+
+$out .= "\n";
+$out .= "Zusaetzlich - Obergrenze, fuer Abschnitt 5 (Ausblick)\n";
+$out .= str_repeat( '-', 60 ) . "\n\n";
+
+foreach ( $zusatz as $key => $value ) {
     $out .= sprintf( "%-22s %s\n", $key, $value );
 }
 

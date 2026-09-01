@@ -1,0 +1,165 @@
+
+=== Durchgang 1 von 5 ===
+
+  Variante v1  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v2  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v3  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v4  (docroot: bench/app-compiled)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v5  (docroot: bench/app-static)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+=== Durchgang 2 von 5 ===
+
+  Variante v1  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v2  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v3  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v4  (docroot: bench/app-compiled)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v5  (docroot: bench/app-static)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+=== Durchgang 3 von 5 ===
+
+  Variante v1  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v2  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v3  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v4  (docroot: bench/app-compiled)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v5  (docroot: bench/app-static)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+=== Durchgang 4 von 5 ===
+
+  Variante v1  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v2  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v3  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v4  (docroot: bench/app-compiled)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v5  (docroot: bench/app-static)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+=== Durchgang 5 von 5 ===
+
+  Variante v1  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v2  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v3  (docroot: bench/app)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v4  (docroot: bench/app-compiled)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+  Variante v5  (docroot: bench/app-static)
+    flat      2000 Requests, HTTP 200, 9157 Bytes
+    nested    2000 Requests, HTTP 200, 9337 Bytes
+    deep      2000 Requests, HTTP 200, 9374 Bytes
+
+Rohdaten in bench/results/raw/. Auswertung:
+
+Variante             p50 ms     p95 ms     p99 ms     CPU ms    Peak MB
+----------------------------------------------------------------------
+v1 OPcache aus         0,45       0,76       0,95      0,198       2,00
+v2 OPcache an          0,24       0,38       0,57      0,092       2,00
+v3 + Preloading        0,23       0,34       0,47      0,091       2,00
+v4 + Precompiler       0,23       0,33       0,48      0,089       2,00
+v5 Obergrenze          0,15       0,26       0,47      0,029       2,00
+
+Durchgaenge: 5  (berichtet wird der Median, in Klammern die Spannweite)
+
+p95  Variante 4 gegenueber 3: -7,42 %  [-19,95 bis 7,58]  NICHT robust
+CPU  Variante 4 gegenueber 3: -3,33 %  [-7,45 bis 0,00]  robust
+CPU  Obergrenze (v5) zu 3:   -67,78 %  [-70,30 bis -64,84]  robust
+     davon durch den Precompiler realisiert: 4,9 %
+Output byte-identisch:       ja
+Kriterium erfuellt:          nein
+
+! Das Vorzeichen des p95-Unterschieds wechselt zwischen den Durchgaengen. Der Wert traegt keine Aussage - als Kennzahl die CPU-Zeit berichten.
+
+! Der CPU-Unterschied ist richtungsstabil, aber klein: in 1 von 5 Durchgaengen war er nicht mehr aufloesbar (exakt 0,00 %). Als Groessenordnung berichten, nicht als exakte Zahl.
+
+Energie je einer Million Requests (0.000972 Wh je CPU-Sekunde, PUE 1.54, 344 g CO2 je kWh):
+  Variante 3: 91,0 CPU-Sekunden, 0,136 Wh, 0,047 g CO2
+  Variante 4: 89,0 CPU-Sekunden, 0,133 Wh, 0,046 g CO2
+  Ersparnis:  0,003 Wh, 0,001 g CO2
+
+Geschrieben: bench/results/results.json und bench/results/platzhalter.txt

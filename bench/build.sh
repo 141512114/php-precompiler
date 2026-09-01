@@ -14,12 +14,13 @@ set -euo pipefail
 ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
 SRC="$ROOT/bench/app"
 DST="$ROOT/bench/app-compiled"
+STA="$ROOT/bench/app-static"
 LOG="$ROOT/bench/results/build"
 
 PAGES=( flat nested deep )
 
-rm -rf "$DST" "$LOG"
-mkdir -p "$DST" "$LOG"
+rm -rf "$DST" "$STA" "$LOG"
+mkdir -p "$DST" "$STA" "$LOG"
 
 echo "Kompiliere Korpus nach bench/app-compiled/"
 
@@ -53,6 +54,40 @@ write_preload () {
     } > "$target"
 }
 
+# ---------------------------------------------------------------------------
+# Variante 5: die Obergrenze.
+#
+# Jede Seite wird einmal gerendert, und ausgeliefert wird nur noch dieses
+# Ergebnis. PHP durchlaeuft weiterhin den vollen Request-Zyklus, berechnet aber
+# nichts mehr - mehr als das kann keine Form von Ergebnis-Wiederverwendung je
+# einsparen. Der Wert ist deshalb keine Implementierung, sondern eine Schranke:
+# echtes Output-Fragment-Caching muss den Cache lesen und dynamische Loecher
+# fuellen und liegt damit zwangslaeufig darueber.
+echo "Erzeuge Obergrenzen-Variante in bench/app-static/"
+
+for page in "${PAGES[@]}"; do
+
+    # Direkt in die Datei rendern. Eine Kommandosubstitution wuerde den
+    # abschliessenden Zeilenumbruch verschlucken - die Ausgabe waere dann um
+    # ein Byte kuerzer als die der anderen Varianten und die Identitaetspruefung
+    # schluege fehl.
+    php "$SRC/$page.php" > "$STA/$page.out"
+
+    bytes=$( wc -c < "$STA/$page.out" | tr -d ' ' )
+
+    # Enthielte die Ausgabe selbst eine PHP-Oeffnung, waere sie als Literal
+    # nicht sicher einsetzbar - dann ueber readfile ausliefern.
+    if grep -q '<?' "$STA/$page.out"; then
+        mv "$STA/$page.out" "$STA/$page.html"
+        printf '<?php readfile( __DIR__ . %s/%s.html%s );\n' "'" "$page" "'" > "$STA/$page.php"
+        echo "  $page.php ($bytes Bytes ueber readfile, Ausgabe enthaelt '<?')"
+    else
+        mv "$STA/$page.out" "$STA/$page.php"
+        echo "  $page.php ($bytes Bytes als Literal)"
+    fi
+
+done
+
 # Variante 3 laedt den Quellkorpus vollstaendig.
 find "$SRC" -name '*.php' -type f | write_preload "$ROOT/bench/preload.php"
 
@@ -68,4 +103,7 @@ find "$SRC" -name '*.php' -type f | write_preload "$ROOT/bench/preload.php"
     find "$SRC" -mindepth 2 -name '*.php' -type f
 } | write_preload "$ROOT/bench/preload-compiled.php"
 
-echo "Fertig. Kompilate in bench/app-compiled/, Preload-Dateien geschrieben."
+# Die Obergrenzen-Variante bindet nichts ein; ihr Preload umfasst nur sie selbst.
+find "$STA" -name '*.php' -type f | write_preload "$ROOT/bench/preload-static.php"
+
+echo "Fertig. Kompilate in bench/app-compiled/, Obergrenze in bench/app-static/, Preload-Dateien geschrieben."
