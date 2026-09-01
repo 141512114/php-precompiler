@@ -1,0 +1,11 @@
+{
+  "_hinweis": "Diese drei Kennzahlen entscheiden ueber den gesamten Nachhaltigkeitsteil. Sie muessen belegt sein - jede Zahl hier braucht einen Eintrag in 'quellen'. Solange ein Wert null ist, laesst report.php die Energie-Hochrechnung aus.",
+  "wh_per_cpu_second": null,
+  "pue": null,
+  "g_co2_per_kwh": null,
+  "quellen": {
+    "wh_per_cpu_second": "",
+    "pue": "",
+    "g_co2_per_kwh": ""
+  }
+}
