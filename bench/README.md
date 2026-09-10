@@ -16,12 +16,31 @@ bash bench/run.sh 2000 100 5 # Requests je Messpunkt, Warmup, Durchgänge
 
 | Datei | Inhalt |
 |---|---|
-| `bench/results/platzhalter.txt` | die Werte des Registers, direkt ins Paper übertragbar |
+| `bench/results/platzhalter.txt` | alle Werte, die im Paper als `[[…]]` stehen — direkt übertragbar |
 | `bench/results/results.json` | vollständige Zahlen inklusive Werte je Durchgang |
 | `bench/results/environment.json` | PHP-Version, Requestzahl, Zeitpunkt |
 | `bench/results/raw/runN/` | Rohdaten, eine NDJSON-Zeile je Request |
 
-## Die vier Varianten
+## Was in `platzhalter.txt` steht
+
+Jeder rote Platzhalter aus `Paper_v1.docx` hat dort einen Wert. Neben den
+Messreihen sind das:
+
+| Platzhalter | Herkunft |
+|---|---|
+| `[[N_RUNS]]` | Anzahl der Durchgänge |
+| `[[DELTA_v3v2]]` | Beitrag des Preloadings allein, CPU-Zeit |
+| `[[DELTA_cpu]]` | Precompiler gegenüber Konfiguration 3 |
+| `[[DELTA_ceiling]]` | Obergrenze gegenüber Konfiguration 3 |
+| `[[ANTEIL_REALISIERT]]` | wie viel der Obergrenze der Precompiler ausschöpft |
+| `[[KRITERIUM]]` | „erfüllt" oder „verfehlt", passt in den Satz im Paper |
+| `[[CO2_FAKTOR]]` | Emissionsfaktor aus `energy.json` |
+| `[[REPO_URL]]` | aus `.git/config`, SSH wird zu HTTPS umgeschrieben |
+
+Ist ein Wert als *nicht robust* markiert, steht der Hinweis direkt daneben.
+Solche Werte gehören nicht ins Paper.
+
+## Die fünf Varianten
 
 | | OPcache | Preloading | Quelle |
 |---|---|---|---|
@@ -29,6 +48,7 @@ bash bench/run.sh 2000 100 5 # Requests je Messpunkt, Warmup, Durchgänge
 | v2 | an | – | `bench/app` |
 | v3 | an | ja | `bench/app` |
 | v4 | an | ja | `bench/app-compiled` |
+| v5 | an | ja | `bench/app-static` — Obergrenze |
 
 Verglichen wird **v4 gegen v3**, nicht gegen v1. Gegen „OPcache aus" zu messen
 wäre unehrlich, weil kein Produktionssystem so läuft (CONCEPT §5).

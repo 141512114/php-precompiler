@@ -79,6 +79,28 @@ function delta( ?float $neu, ?float $ref ): ?float
     return round( ( $neu - $ref ) / $ref * 100, 2 );
 }
 
+/*
+ * Deltas einer Kennzahl zwischen zwei Varianten, je Durchgang einzeln gebildet.
+ * Ein Delta aus zusammengeworfenen Messwerten waere optimistischer, als die
+ * Daten hergeben.
+ */
+function deltaSerie( array $proDurchgang, string $neu, string $ref, string $metrik ): array
+{
+    $out = [];
+
+    foreach ( $proDurchgang as $r ) {
+
+        $d = delta( $r[ $neu ][ $metrik ] ?? NULL, $r[ $ref ][ $metrik ] ?? NULL );
+
+        if ( $d !== NULL ) {
+            $out[] = $d;
+        }
+
+    }
+
+    return $out;
+}
+
 function fmt( ?float $v, int $dec = 2 ): string
 {
     return $v === NULL ? '—' : number_format( $v, $dec, ',', '.' );
@@ -194,14 +216,11 @@ foreach ( array_keys( $variants ) as $v ) {
  * aus zusammengeworfenen Messwerten waere optimistischer, als die Daten
  * hergeben.
  */
-$deltasP95 = $deltasCpu = [];
+$deltasP95     = deltaSerie( $proDurchgang, 'v4', 'v3', 'p95_ms' );
+$deltasCpu     = deltaSerie( $proDurchgang, 'v4', 'v3', 'cpu_ms' );
 
-foreach ( $proDurchgang as $r ) {
-    $dp = delta( $r[ 'v4' ][ 'p95_ms' ], $r[ 'v3' ][ 'p95_ms' ] );
-    $dc = delta( $r[ 'v4' ][ 'cpu_ms' ], $r[ 'v3' ][ 'cpu_ms' ] );
-    if ( $dp !== NULL ) { $deltasP95[] = $dp; }
-    if ( $dc !== NULL ) { $deltasCpu[] = $dc; }
-}
+/* Was Preloading allein beitraegt - im Paper eine eigene Aussage. */
+$deltasPreload = deltaSerie( $proDurchgang, 'v3', 'v2', 'cpu_ms' );
 
 /*
  * Robust heisst: kein Vorzeichenwechsel zwischen den Durchgaengen. Einzelne
@@ -315,8 +334,11 @@ if ( $wh !== NULL && $pue !== NULL && $co2 !== NULL && $data[ 'v4' ][ 'cpu_ms' ]
 $deltaP95 = median( $deltasP95 );
 $deltaCpu = median( $deltasCpu );
 
-$p95Robust = $robust( $deltasP95 );
-$cpuRobust = $robust( $deltasCpu );
+$deltaPreload = median( $deltasPreload );
+
+$p95Robust     = $robust( $deltasP95 );
+$cpuRobust     = $robust( $deltasCpu );
+$preloadRobust = $robust( $deltasPreload );
 
 $kriterium = [
     'formulierung' => 'mindestens 5 % Verbesserung bei p95 gegenueber Variante 3, bei byte-identischem Output',
@@ -342,12 +364,7 @@ $cpuNullen = $nullDurchgaenge( $deltasCpu );
  * Ergebnis-Wiederverwendung ueberhaupt einsparen kann; der Abstand von 3 nach 4
  * ist, was der Precompiler davon realisiert.
  */
-$deltasCeiling = [];
-
-foreach ( $proDurchgang as $r ) {
-    $d = delta( $r[ 'v5' ][ 'cpu_ms' ], $r[ 'v3' ][ 'cpu_ms' ] );
-    if ( $d !== NULL ) { $deltasCeiling[] = $d; }
-}
+$deltasCeiling = deltaSerie( $proDurchgang, 'v5', 'v3', 'cpu_ms' );
 
 $deltaCeiling  = median( $deltasCeiling );
 $ceilingRobust = $robust( $deltasCeiling );
@@ -364,6 +381,34 @@ $aufloesung = $cpuNullen > 0
     )
     : NULL;
 
+/* ------------------------------------------------------- Repository-URL */
+
+/*
+ * Die URL fuer den Anhang des Papers wird aus .git/config gelesen, nicht ueber
+ * einen Unterprozess. Eine SSH-Adresse wird in die zitierfaehige HTTPS-Form
+ * umgeschrieben.
+ */
+$repoUrl = NULL;
+$gitCfg  = $root . '/.git/config';
+
+if ( is_file( $gitCfg ) ) {
+
+    $cfgText = (string) file_get_contents( $gitCfg );
+
+    if ( preg_match( '/\[remote "origin"\][^\[]*?url\s*=\s*(\S+)/s', $cfgText, $m ) ) {
+
+        $repoUrl = trim( $m[ 1 ] );
+
+        if ( preg_match( '#^(?:ssh://)?git@([^:/]+)[:/](.+?)(?:\.git)?$#', $repoUrl, $g ) ) {
+            $repoUrl = 'https://' . $g[ 1 ] . '/' . $g[ 2 ];
+        } else {
+            $repoUrl = preg_replace( '#\.git$#', '', $repoUrl );
+        }
+
+    }
+
+}
+
 /* ---------------------------------------------------------------- Ausgabe */
 
 $umgebung = json_decode( (string) @file_get_contents( "$resDir/environment.json" ), TRUE ) ?: [];
@@ -371,6 +416,13 @@ $umgebung = json_decode( (string) @file_get_contents( "$resDir/environment.json"
 file_put_contents( "$resDir/results.json", json_encode( [
     'umgebung'          => $umgebung,
     'varianten'         => $data,
+    'repository'        => $repoUrl,
+    'delta_v3_zu_v2'    => [
+        'beschreibung'     => 'Beitrag des Preloadings allein, CPU-Zeit.',
+        'cpu_prozent'      => $deltaPreload,
+        'cpu_je_durchgang' => $deltasPreload,
+        'robust'           => $preloadRobust,
+    ],
     'delta_v4_zu_v3'    => [
         'p95_prozent'         => $deltaP95,
         'p95_je_durchgang'    => $deltasP95,
@@ -420,6 +472,12 @@ printf( "CPU  Variante 4 gegenueber 3: %s %%  [%s]  %s\n",
     $deltasCpu ? fmt( min( $deltasCpu ) ) . ' bis ' . fmt( max( $deltasCpu ) ) : '—',
     $cpuRobust ? 'robust' : 'NICHT robust'
 );
+printf( "CPU  Preloading (v3) zu 2:    %s %%  [%s]  %s\n",
+    fmt( $deltaPreload ),
+    $deltasPreload ? fmt( min( $deltasPreload ) ) . ' bis ' . fmt( max( $deltasPreload ) ) : '—',
+    $preloadRobust ? 'robust' : 'NICHT robust'
+);
+
 printf( "CPU  Obergrenze (v5) zu 3:   %s %%  [%s]  %s\n",
     fmt( $deltaCeiling ),
     $deltasCeiling ? fmt( min( $deltasCeiling ) ) . ' bis ' . fmt( max( $deltasCeiling ) ) : '—',
@@ -477,6 +535,7 @@ $ph[ '[[PHP_VER]]' ]    = $umgebung[ 'php' ] ?? '—';
 $ph[ '[[KORPUS]]' ]     = (string) count( $pages );
 $ph[ '[[N_REQ]]' ]      = (string) ( $umgebung[ 'requests_je_messpunkt' ] ?? '—' );
 $ph[ '[[N_WARMUP]]' ]   = (string) ( $umgebung[ 'warmup' ] ?? '—' );
+$ph[ '[[N_RUNS]]' ]     = (string) count( $proDurchgang );
 
 foreach ( $data as $v => $d ) {
     $V = strtoupper( $v );
@@ -494,9 +553,19 @@ $ph[ '[[DELTA_p95]]' ] = $deltaP95 === NULL
 $ph[ '[[DELTA_cpu]]' ] = $deltaCpu === NULL
     ? '—'
     : fmt( $deltaCpu ) . ' %' . ( $cpuRobust ? '' : '  (nicht robust)' );
+$ph[ '[[DELTA_v3v2]]' ] = $deltaPreload === NULL
+    ? '—'
+    : fmt( $deltaPreload ) . ' %' . ( $preloadRobust ? '' : '  (nicht robust)' );
+
 $ph[ '[[EINBETT_QUOTE]]' ] = $quote ?? '—';
+
+/* Fuegt sich in den Satz: „Das vorab festgelegte Erfolgskriterium wird damit …" */
+$ph[ '[[KRITERIUM]]' ] = $kriterium[ 'erfuellt' ] ? 'erfüllt' : 'verfehlt';
+
+$ph[ '[[REPO_URL]]' ] = $repoUrl ?? 'offen — kein origin in .git/config';
 $ph[ '[[KENNZAHL_WH]]' ]   = $wh  === NULL ? 'offen — bench/energy.json' : (string) $wh;
 $ph[ '[[PUE]]' ]           = $pue === NULL ? 'offen — bench/energy.json' : (string) $pue;
+$ph[ '[[CO2_FAKTOR]]' ]    = $co2 === NULL ? 'offen — bench/energy.json' : (string) $co2;
 $ph[ '[[E_KWH_MIO]]' ] = $energie[ 'berechnet' ]
     ? fmt( $energie[ 'v4' ][ 'wh_je_million' ], 3 ) . ' Wh je Mio. Requests'
     : 'offen';
@@ -510,10 +579,12 @@ $ph[ '[[CO2_MIO]]' ] = $energie[ 'berechnet' ]
  * und gehoert in Abschnitt 5 (Ausblick), nicht in die Ergebnistabelle.
  */
 $zusatz = [
-    '[[V5_cpu]]'          => fmt( $data[ 'v5' ][ 'cpu_ms' ], 3 ),
-    '[[V5_p50]]'          => fmt( $data[ 'v5' ][ 'p50_ms' ] ),
-    '[[DELTA_ceiling]]'   => $deltaCeiling === NULL ? '—' : fmt( $deltaCeiling ) . ' %',
-    '[[ANTEIL_REALISIERT]]' => $anteilRealisiert === NULL ? '—' : fmt( $anteilRealisiert, 1 ) . ' %',
+    '[[DELTA_ceiling]]' => $deltaCeiling === NULL
+        ? '—'
+        : fmt( $deltaCeiling ) . ' %' . ( $ceilingRobust ? '' : '  (nicht robust)' ),
+    '[[ANTEIL_REALISIERT]]' => $anteilRealisiert === NULL
+        ? '—'
+        : fmt( $anteilRealisiert, 1 ) . ' %',
 ];
 
 $out = "Platzhalter aus Paper_Geruest.docx\n";
