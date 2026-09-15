@@ -7,6 +7,10 @@
       <excludeFolder url="file://$MODULE_DIR$/vendor/composer" />
       <excludeFolder url="file://$MODULE_DIR$/cache" />
       <excludeFolder url="file://$MODULE_DIR$/tests" />
+      <excludeFolder url="file://$MODULE_DIR$/Claude outputs" />
+      <excludeFolder url="file://$MODULE_DIR$/bench/results" />
+      <excludeFolder url="file://$MODULE_DIR$/bench/results-probelauf-container" />
+      <excludeFolder url="file://$MODULE_DIR$/src/assets/stylesheets/css" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

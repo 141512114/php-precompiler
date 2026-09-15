@@ -566,12 +566,21 @@ $ph[ '[[REPO_URL]]' ] = $repoUrl ?? 'offen — kein origin in .git/config';
 $ph[ '[[KENNZAHL_WH]]' ]   = $wh  === NULL ? 'offen — bench/energy.json' : (string) $wh;
 $ph[ '[[PUE]]' ]           = $pue === NULL ? 'offen — bench/energy.json' : (string) $pue;
 $ph[ '[[CO2_FAKTOR]]' ]    = $co2 === NULL ? 'offen — bench/energy.json' : (string) $co2;
+/*
+ * Beide Konfigurationen ausweisen und beschriften. Vorher stand hier nur der
+ * v4-Wert, ohne dass der Platzhalter das sagte - beim Uebertragen ins Paper
+ * laesst sich das mit dem Referenzwert verwechseln.
+ */
 $ph[ '[[E_KWH_MIO]]' ] = $energie[ 'berechnet' ]
-    ? fmt( $energie[ 'v4' ][ 'wh_je_million' ], 3 ) . ' Wh je Mio. Requests'
+    ? sprintf( '%s Wh je Mio. Requests (Konfiguration 3, Referenz) · %s Wh (Konfiguration 4)',
+        fmt( $energie[ 'v3' ][ 'wh_je_million' ], 3 ),
+        fmt( $energie[ 'v4' ][ 'wh_je_million' ], 3 ) )
     : 'offen';
 
 $ph[ '[[CO2_MIO]]' ] = $energie[ 'berechnet' ]
-    ? fmt( $energie[ 'v4' ][ 'g_co2_je_million' ], 3 ) . ' g je Mio. Requests'
+    ? sprintf( '%s g je Mio. Requests (Konfiguration 3, Referenz) · %s g (Konfiguration 4)',
+        fmt( $energie[ 'v3' ][ 'g_co2_je_million' ], 3 ),
+        fmt( $energie[ 'v4' ][ 'g_co2_je_million' ], 3 ) )
     : 'offen';
 
 /*
