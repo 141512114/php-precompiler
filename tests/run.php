@@ -484,6 +484,32 @@ array_map( 'unlink', glob( $setTmp . '/*.ndjson' ) );
 
 ####################################################################
 
+echo "\n\033[1mPreload – Datei schreiben\033[0m\n";
+
+$writer = new \General\Preload\PreloadWriter();
+$src    = $writer->render( [ '/tmp/x.php', "/tmp/a b/it's.php", '/tmp/y.php' ] );
+
+check( 'Erzeugte Preload-Datei ist gültiges PHP', CompileResult::parses( $src ) );
+check( 'Pfad mit Leerzeichen und Apostroph korrekt gequotet', str_contains( $src, var_export( "/tmp/a b/it's.php", TRUE ) ) );
+check( 'Reihenfolge bleibt erhalten', strpos( $src, 'x.php' ) < strpos( $src, 'y.php' ) );
+check( 'Leere Liste ergibt gültige, wirkungslose Datei', CompileResult::parses( $writer->render( [] ) ) );
+
+$wDir    = sys_get_temp_dir() . '/phppc-writer-' . getmypid();
+mkdir( $wDir );
+$wTarget = $wDir . '/preload.php';
+$writer->write( [ '/tmp/x.php' ], $wTarget );
+check( 'write() schreibt die gerenderte Datei', @file_get_contents( $wTarget ) === $writer->render( [ '/tmp/x.php' ] ) );
+check( 'write() hinterlässt keine Temp-Datei', glob( $wDir . '/*.tmp*' ) === [] );
+
+$wThrows = FALSE;
+try { @$writer->write( [], $wDir . '/gibtsnicht/preload.php' ); } catch ( \RuntimeException ) { $wThrows = TRUE; }
+check( 'write() wirft bei nicht schreibbarem Ziel', $wThrows );
+
+@unlink( $wTarget );
+@rmdir( $wDir );
+
+####################################################################
+
 printf(
     "\n\033[1m%d bestanden, %d fehlgeschlagen\033[0m\n",
     $passed,
