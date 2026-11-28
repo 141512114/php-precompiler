@@ -146,8 +146,28 @@ wpc rewrite flush >/dev/null
 mkdir -p "$SITE/wp-content/uploads"
 chown -R www-data:www-data "$SITE/wp-content" 2>/dev/null || chmod -R a+rwX "$SITE/wp-content"
 
-# 11. DB-Dump (nur beim ersten Lauf oder mit FORCE_DUMP=1)
+# 11. Zeitabhängigen Zustand vor dem Dump entfernen
+#     (Reihenfolge wichtig: nach dem letzten wp-Aufruf, der Transients neu anlegen könnte)
+cleanup_for_dump() {
+	echo "Räume zeitabhängigen Zustand auf..."
+	# fällige Action-Scheduler-Aktionen ausführen, bis keine mehr fällig ist
+	for i in 1 2 3 4 5; do
+		wpc action-scheduler run --force >/dev/null 2>&1 || true
+		due="$(wpc db query "SELECT COUNT(*) FROM wp_actionscheduler_actions WHERE status='pending' AND scheduled_date_gmt <= UTC_TIMESTAMP()" --skip-column-names 2>/dev/null || echo 0)"
+		[ "$due" = "0" ] && break
+	done
+	if [ "$due" != "0" ]; then
+		echo "Fällige Aktionen nicht ausführbar, lösche $due Stück" >&2
+		wpc db query "DELETE FROM wp_actionscheduler_actions WHERE status='pending' AND scheduled_date_gmt <= UTC_TIMESTAMP()"
+	fi
+	# Sitzungen und Transients (letzter wp-Aufruf, danach nur noch SQL)
+	wpc db query "TRUNCATE TABLE wp_woocommerce_sessions"
+	wpc db query "DELETE FROM wp_options WHERE option_name LIKE '\\_transient\\_%' OR option_name LIKE '\\_site\\_transient\\_%'"
+}
+
+# 12. DB-Dump (nur beim ersten Lauf oder mit FORCE_DUMP=1)
 if [ "$FRESH" = 1 ] || [ ! -f "$BASE/db/baseline.sql" ] || [ "${FORCE_DUMP:-0}" = 1 ]; then
+	cleanup_for_dump
 	echo "Schreibe db/baseline.sql..."
 	mariadb-dump -h "$WORDPRESS_DB_HOST" -u root -p"$WORDPRESS_DB_ROOT_PASSWORD" \
 		--single-transaction --skip-dump-date --skip-comments "$WORDPRESS_DB_NAME" > "$BASE/db/baseline.sql"
