@@ -543,6 +543,65 @@ array_map( 'unlink', glob( $probeDir . '/*' ) );
 
 ####################################################################
 
+echo "\n\033[1mPreload – Generator\033[0m\n";
+
+// Platzhalter @FIXTURES@ wird zur Laufzeit ersetzt (siehe oben).
+$genDir  = realpath( sys_get_temp_dir() ) . '/phppc-gen-' . getmypid();
+mkdir( $genDir );
+file_put_contents( $genDir . '/all.ndjson', str_replace( '@FIXTURES@', $pf, file_get_contents( $pf . '/generator/all.ndjson' ) ) );
+
+file_put_contents( $genDir . '/recorder.php', "<?php\n" );
+$genSet    = \General\Preload\RecordingSet::fromDirectory( $genDir, $genDir . '/recorder.php' );
+$generator = new \General\Preload\PreloadGenerator( $writer, $probe );
+$genTarget = $genDir . '/preload.php';
+$report    = $generator->generate( $genSet, $genTarget );
+
+check( 'Generator endet mit sauberem Start', $probe->run( $genTarget )->ok() );
+check( 'Genau die zweite Redeclare-Datei ausgeschlossen', array_keys( $report->excluded() ) === [ realpath( $pf . '/redeclare/b.php' ) ] );
+check( 'Ausschlussgrund ist die Fatal-Meldung', str_contains( (string) ( $report->excluded()[ realpath( $pf . '/redeclare/b.php' ) ] ?? '' ), 'Cannot redeclare' ) );
+check( 'Alles andere bleibt vorgeladen', count( $report->preloaded() ) === 5 );
+check( 'Ausgeschlossene Datei nicht in der Preload-Datei', !str_contains( (string) file_get_contents( $genTarget ), 'b.php' ) );
+check( 'Unlinked-Klasse im Bericht', isset( $report->unlinked()['PhppcOrphan'] ) );
+check( 'Quote stimmt', abs( $report->ratio() - 5 / 6 ) < 1e-9 );
+check( 'Zähler im Bericht', $report->recorded() === 6 && $report->requests() === 2 && $report->probeRuns() === 2 && $report->missing() === [] && $report->brokenLines() === 0 );
+check( 'toArray enthält Quote und Felder', ( $report->toArray()['ratio'] ?? NULL ) === $report->ratio() && isset( $report->toArray()['excluded'], $report->toArray()['preloaded'] ) );
+
+// Fataler Fehler ohne Schuldigen in der Liste: Abbruch statt Raten.
+$genBad = $genDir . '/bad';
+mkdir( $genBad );
+file_put_contents( $genBad . '/kaputt.php', "<?php\nfunction (\n" );
+file_put_contents( $genBad . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $genBad . '/kaputt.php' ] ] ) . "\n" );
+$genThrows = FALSE;
+$genMsg    = '';
+try {
+    $generator->generate( \General\Preload\RecordingSet::fromDirectory( $genBad, $genDir . '/recorder.php' ), $genBad . '/preload.php' );
+} catch ( \RuntimeException $e ) {
+    $genThrows = TRUE;
+    $genMsg    = $e->getMessage();
+}
+check( 'Unbekannter Fatal bricht ab statt zu raten', $genThrows );
+check( 'Meldung nennt die Preload-Datei', str_contains( $genMsg, $genBad . '/preload.php' ), $genMsg );
+
+// Nur eine ausgeschlossene Datei übrig: Liste wird leer, kein leeres Preload.
+$genOnly = $genDir . '/only';
+mkdir( $genOnly );
+file_put_contents( $genOnly . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $pf . '/redeclare/a.php' ] ] ) . "\n" );
+$genEmpty = FALSE;
+$genEmptySet = \General\Preload\RecordingSet::fromDirectory( $genOnly, $genDir . '/recorder.php' );
+check( 'Einzelne Datei startet sauber', $generator->generate( $genEmptySet, $genOnly . '/preload.php' )->ratio() === 1.0 );
+
+$genEmptyDir = $genDir . '/empty';
+mkdir( $genEmptyDir );
+file_put_contents( $genEmptyDir . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $genDir . '/recorder.php' ] ] ) . "\n" );
+try {
+    $generator->generate( \General\Preload\RecordingSet::fromDirectory( $genEmptyDir, $genDir . '/recorder.php' ), $genEmptyDir . '/preload.php' );
+} catch ( \RuntimeException ) { $genEmpty = TRUE; }
+check( 'Leere Dateiliste wirft statt leeres Preload zu schreiben', $genEmpty && !file_exists( $genEmptyDir . '/preload.php' ) );
+
+exec( 'rm -rf ' . escapeshellarg( $genDir ) );
+
+####################################################################
+
 printf(
     "\n\033[1m%d bestanden, %d fehlgeschlagen\033[0m\n",
     $passed,
