@@ -153,7 +153,7 @@ cleanup_for_dump() {
 	# fällige Action-Scheduler-Aktionen ausführen, bis keine mehr fällig ist
 	for i in 1 2 3 4 5; do
 		wpc action-scheduler run --force >/dev/null 2>&1 || true
-		due="$(wpc db query "SELECT COUNT(*) FROM wp_actionscheduler_actions WHERE status='pending' AND scheduled_date_gmt <= UTC_TIMESTAMP()" --skip-column-names 2>/dev/null || echo 0)"
+		due="$(wpc db query "SELECT COUNT(*) FROM wp_actionscheduler_actions WHERE status='pending' AND scheduled_date_gmt <= UTC_TIMESTAMP()" --skip-column-names 2>/dev/null)" || { echo "Abfrage fälliger Aktionen fehlgeschlagen" >&2; exit 1; }
 		[ "$due" = "0" ] && break
 	done
 	if [ "$due" != "0" ]; then

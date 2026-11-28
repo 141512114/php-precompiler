@@ -30,8 +30,16 @@ probe_off() {
 	container exec wp-app bash -c "[ ! -f $CONF.e2e-orig ] || { cp $CONF.e2e-orig $CONF && rm $CONF.e2e-orig; }"
 }
 
+STATUS_FILE="$DIR/site/phppc-preload-status.php"
+
+# Liefert den Preload-Status aus FPM heraus (JSON: Zähler oder null)
+preload_status() {
+	curl -s --max-time 20 "$URL/phppc-preload-status.php"
+}
+
 # Am Ende (auch bei Abbruch) Sonde und Preload nicht liegen lassen: ini entfernen und FPM neu laden
 cleanup() {
+	rm -f "$STATUS_FILE"
 	probe_off >/dev/null 2>&1 || true
 	preload_off >/dev/null 2>&1 || true
 	container exec wp-app bash -c 'kill -USR2 $(cat /run/php-fpm.pid)' >/dev/null 2>&1 || true
@@ -41,6 +49,8 @@ trap cleanup EXIT
 rm -rf "$BUILD/recordings" "$BUILD/out-warm" "$BUILD/out-a" "$BUILD/out-b" "$BUILD/preload.php" "$BUILD/preload-report.json"
 mkdir -p "$BUILD/recordings"
 chmod 777 "$BUILD/recordings"
+# Statusskript nur für diesen Lauf ins (git-ignorierte) Docroot kopieren, Aufräumen im trap
+cp "$DIR/status/preload-status.php" "$STATUS_FILE"
 
 echo "== 1. Zurücksetzen, Preload aus"
 bash "$DIR/reset.sh"
@@ -66,6 +76,12 @@ echo "== 4. Lauf A (ohne Preload)"
 bash "$DIR/reset.sh" > /dev/null
 preload_off
 fpm_reload
+STATUS_A="$(preload_status)"
+echo "Preload-Status A: $STATUS_A"
+if [ "$STATUS_A" != "null" ]; then
+	echo "Lauf A: Preload ist aktiv, erwartet war aus." >&2
+	exit 1
+fi
 php "$DIR/drive.php" "$URL" "$BUILD/out-a" --normalize="$DIR/normalize.json" > /dev/null
 cp "$BUILD/php-error.log" "$BUILD/log-a.txt"
 
@@ -75,14 +91,20 @@ container exec wp-app cp /usr/local/etc/php/preload.ini.disabled "$INI"
 fpm_reload
 # Meldungen des Preload-Starts (vor dem ersten Request) getrennt sichern
 cp "$BUILD/php-error.log" "$BUILD/log-b-start.txt"
+STATUS_B="$(preload_status)"
+echo "Preload-Status B: $STATUS_B"
+if ! echo "$STATUS_B" | php -r '$s = json_decode( stream_get_contents( STDIN ), TRUE ); exit( is_array( $s ) && ( $s["functions"] + $s["classes"] + $s["scripts"] ) > 0 ? 0 : 1 );'; then
+	echo "Lauf B: Preload ist nicht aktiv (opcache.preload wurde nicht ausgeführt)." >&2
+	exit 1
+fi
 php "$DIR/drive.php" "$URL" "$BUILD/out-b" --normalize="$DIR/normalize.json" > /dev/null
 cp "$BUILD/php-error.log" "$BUILD/log-b.txt"
 
 echo "== 6. Vergleich"
 php -r '
 $r = json_decode( file_get_contents( $argv[1] ), TRUE );
-foreach ( [ "requests", "recorded", "preloaded", "ratio" ] as $k ) {
-	if ( isset( $r[ $k ] ) ) { echo "  $k: " . ( is_array( $r[ $k ] ) ? json_encode( $r[ $k ] ) : $r[ $k ] ) . "\n"; }
+foreach ( $r as $k => $v ) {
+	echo "  $k: " . ( is_array( $v ) ? count( $v ) . " Einträge" : ( is_scalar( $v ) ? $v : json_encode( $v ) ) ) . "\n";
 }
 ' "$BUILD/preload-report.json"
 
@@ -118,5 +140,6 @@ foreach ( file( $argv[2], FILE_IGNORE_NEW_LINES ) as $line ) {
 }
 exit( $bad > 0 ? 1 : 0 );
 ' "$BUILD/preload-report.json" "$BUILD/log-b-start.txt" || STATUS=1
+echo "Preload A: $STATUS_A | Preload B: $STATUS_B"
 [ "$STATUS" -eq 0 ] && echo "Keine Abweichungen: Antworten identisch, Request-Log identisch, Startwarnungen alle im Bericht."
 exit $STATUS

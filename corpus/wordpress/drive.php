@@ -38,11 +38,41 @@ if ( is_file( $normalizeFile ) ) {
 }
 
 /**
+ * Muster-Typ "product-items": Nur Auswahl und Reihenfolge der Produkte sind zufällig.
+ * Im Abschnitt (Regex "pattern") wird jeder Produkteintrag <li class="product …">…</li>
+ * durch einen festen Platzhalter ersetzt. Abschnittsrahmen, Überschriften und Anzahl der
+ * Einträge bleiben im Vergleich. Mit "keep": "ids" wird zusätzlich die sortierte Liste der
+ * Produkt-IDs angehängt (nur sinnvoll, wenn die Auswahl selbst deterministisch ist).
+ */
+function normalizeProductItems( string $body, array $p ): string {
+	return preg_replace_callback( $p['pattern'], function ( array $m ) use ( $p ): string {
+		$ids   = [];
+		$count = 0;
+		$out   = preg_replace_callback( '#<li class="product\b.*?</li>#s', function ( array $item ) use ( &$ids, &$count ): string {
+			$count++;
+			if ( preg_match( '/data-product_id="(\d+)"/', $item[0], $id ) ) {
+				$ids[] = (int) $id[1];
+			}
+			return '<li class="product">PRODUCT</li>';
+		}, $m[0] );
+		if ( ( $p['keep'] ?? 'count' ) === 'ids' ) {
+			sort( $ids );
+			$out = preg_replace( '#</section>$#', '<!-- product-ids: ' . implode( ',', $ids ) . ' --></section>', $out );
+		}
+		return $out;
+	}, $body );
+}
+
+/**
  * Wendet alle Muster nacheinander an.
  */
 function normalize( string $body, array $patterns ): string {
 	foreach ( $patterns as $p ) {
-		$body = preg_replace( $p['pattern'], $p['replacement'], $body );
+		if ( ( $p['type'] ?? 'replace' ) === 'product-items' ) {
+			$body = normalizeProductItems( $body, $p );
+		} else {
+			$body = preg_replace( $p['pattern'], $p['replacement'], $body );
+		}
 	}
 	return $body;
 }

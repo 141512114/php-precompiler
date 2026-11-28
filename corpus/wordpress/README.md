@@ -48,6 +48,12 @@ FPM läuft als Daemon (`start.sh`), nicht als PID 1.
 ## Treiber und End-to-End-Prüfung
 
 - `drive.php <basis-url> <out-dir> [--repeat=N] [--normalize=normalize.json]` ruft `pages.txt` und `flows.json` ab und schreibt je Abruf `<out>/<lauf>/<name>.html` (normalisiert) und `<name>.raw.html` (unverändert). Läuft auf dem Mac.
-- `normalize.json`: Muster nur für Werte, die sich nachweislich zwischen zwei Läufen ohne Preload ändern (Nonces, Zeitstempel, `uniqid`, zufällig gewählte verwandte Produkte). Jedes Muster hat einen Namen.
-- `bash corpus/wordpress/preload-e2e.sh`: Reset, Aufwärmen mit Sonde, `phppc preload`, Lauf A (ohne) und B (mit Preload), Vergleich von Antworten und PHP-Log. Exit 0 nur bei Gleichheit. Ergebnisse unter `build/` (`preload-report.json`, `out-a`, `out-b`, `log-a.txt`, `log-b.txt`). Am Ende ist der Preload ausgeschaltet.
+- `normalize.json`: Muster nur für Werte, die sich nachweislich zwischen zwei Läufen ohne Preload ändern (Nonces, Zeitstempel, `uniqid`, CF7-Hash). Jedes Muster hat einen Namen und eine Begründung (`reason`). Der Typ `product-items` ersetzt bei zufällig gewählten Produktlisten (verwandte, beliebte Produkte) nur die einzelnen Produkteinträge durch einen Platzhalter. Abschnittsrahmen, Überschrift und Anzahl der Einträge bleiben im Vergleich. Die Auswahl selbst ist zufällig (die ID-Menge wich zwischen Läufen ab), daher wird nur die Anzahl verglichen.
+- `status/preload-status.php`: meldet als JSON die Anzahl vorgeladener Funktionen, Klassen und Skripte aus `opcache_get_status()` (oder `null`). Der End-to-End-Lauf kopiert die Datei für die Dauer des Laufs in das git-ignorierte Docroot und entfernt sie am Ende.
+- `bash corpus/wordpress/preload-e2e.sh`: Reset, Aufwärmen mit Sonde, `phppc preload`, Lauf A (ohne) und B (mit Preload), dann der Vergleich:
+  1. **Preload AUS/AN wird in FPM geprüft:** A muss `null` melden, B einen nicht leeren Status. Sonst Abbruch mit Exit 1 (ein stilles Ignorieren von `opcache.preload` fiele sonst nicht auf).
+  2. **Antworten** (normalisiert) von A und B müssen identisch sein.
+  3. **PHP-Log der Request-Phase:** Das Log von B ohne die Startzeilen muss dem Log von A entsprechen.
+  4. **Startwarnungen von B** (vor dem ersten Request) sind nur erlaubt, wenn es `Can't preload unlinked class X` ist und X im Bericht unter `unlinked` steht. Alles andere ist ein Fehler.
+  Exit 0 nur, wenn alles zutrifft. Ergebnisse unter `build/` (`preload-report.json`, `out-a`, `out-b`, `log-a.txt`, `log-b-start.txt`, `log-b-requests.txt`). Der Bericht wird mit Zählern ausgegeben (nicht mit den Dateilisten). Am Ende ist der Preload ausgeschaltet.
 - Reihenfolge: `up.sh` -> `setup.sh` -> `preload-e2e.sh`.
