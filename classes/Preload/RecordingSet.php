@@ -45,7 +45,17 @@ final class RecordingSet
         $found    = [];
         $missing  = [];
 
-        $paths = glob( rtrim( $dir, '/' ) . '/*.ndjson' ) ?: [];
+        // Kein glob(): Sonderzeichen wie [ ] * im Verzeichnisnamen würden als Muster gelesen.
+        $paths = [];
+
+        foreach ( new \DirectoryIterator( $dir ) as $entry ) {
+
+            if ( $entry->isFile() && $entry->getExtension() === 'ndjson' ) {
+                $paths[] = $entry->getPathname();
+            }
+
+        }
+
         sort( $paths );
 
         foreach ( $paths as $path ) {

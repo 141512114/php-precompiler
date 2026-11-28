@@ -32,7 +32,8 @@ PHP;
 
     public function __construct(
         private readonly string $bootstrap,
-        private readonly string $phpBinary = PHP_BINARY
+        private readonly string $phpBinary = PHP_BINARY,
+        private readonly int $timeout = 120
     ) {}
 
     /** Liefert den realpath der Datei, die die Klasse definiert, oder NULL. */
@@ -47,20 +48,13 @@ PHP;
 
     private function run( string $class ): ?string
     {
-        $process = proc_open(
-            [ $this->phpBinary, '-r', self::CODE, '--', $this->bootstrap, $class ],
-            [ 0 => [ 'pipe', 'r' ], 1 => [ 'pipe', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ],
-            $pipes
-        );
+        $run = ProcessRunner::run( [ $this->phpBinary, '-r', self::CODE, '--', $this->bootstrap, $class ], $this->timeout );
 
-        if ( !is_resource( $process ) ) {
+        if ( !$run['started'] || $run['timedOut'] ) {
             return NULL;
         }
 
-        fclose( $pipes[ 0 ] );
-        $output = (string) stream_get_contents( $pipes[ 1 ] );
-        fclose( $pipes[ 1 ] );
-        proc_close( $process );
+        $output = $run['stdout'];
 
         $found = NULL;
 

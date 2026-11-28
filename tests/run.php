@@ -478,6 +478,15 @@ $setThrows = FALSE;
 try { \General\Preload\RecordingSet::fromDirectory( $setTmp . '/gibtsnicht', $setRecorder ); } catch ( \RuntimeException ) { $setThrows = TRUE; }
 check( 'Fehlendes Verzeichnis wirft', $setThrows );
 
+// Sonderzeichen im Verzeichnisnamen (glob() würde sie als Muster lesen)
+$setOdd = $setTmp . '/odd[1]*dir';
+mkdir( $setOdd );
+copy( $setTmp . '/a.ndjson', $setOdd . '/a.ndjson' );
+$setOddSet = \General\Preload\RecordingSet::fromDirectory( $setOdd, $setRecorder );
+check( 'Verzeichnis mit [ ] * im Namen wird gelesen', $setOddSet->requestCount() >= 1 );
+unlink( $setOdd . '/a.ndjson' );
+rmdir( $setOdd );
+
 array_map( 'unlink', glob( $setTmp . '/*.ndjson' ) );
 @rmdir( $setEmpty );
 @rmdir( $setTmp );
@@ -537,6 +546,21 @@ check( 'Bedingte Funktion startet sauber', $r->ok(), $r->output() );
 file_put_contents( $probeDir . '/kaputt.php', "<?php\nfunction (\n" );
 $r = $probeRun( [ $probeDir . '/kaputt.php' ] );
 check( 'Fataler Fehler ohne Redeclare hat keinen Schuldigen', !$r->ok() && $r->culprit() === NULL, $r->output() );
+
+// Preload nicht aktiv (OPcache aus): darf nicht als Erfolg zählen
+$r = ( new \General\Preload\PreloadProbe( PHP_BINARY, [ 'opcache.enable' => '0', 'opcache.enable_cli' => '0' ] ) )->run( $pf . '/pluggable/pluggable.php' );
+check( 'Preload nicht aktiv ist kein Erfolg', !$r->ok() && $r->culprit() === NULL && str_contains( (string) $r->fatalMessage(), 'nicht aktiv' ), (string) $r->fatalMessage() . ' | ' . $r->output() );
+
+// Zeitüberschreitung
+file_put_contents( $probeDir . '/langsam.php', "<?php\nsleep( 30 );\n" );
+$t = microtime( TRUE );
+$r = ( new \General\Preload\PreloadProbe( PHP_BINARY, [], 1 ) )->run( $probeDir . '/langsam.php' );
+check( 'Probe bricht nach der Frist ab', !$r->ok() && $r->culprit() === NULL && str_contains( (string) $r->fatalMessage(), 'Zeitüberschreitung' ) && microtime( TRUE ) - $t < 10, (string) $r->fatalMessage() );
+
+file_put_contents( $probeDir . '/slow-bootstrap.php', "<?php\nsleep( 30 );\n" );
+$t = microtime( TRUE );
+$slowLoc = new \General\Preload\DependencyLocator( $probeDir . '/slow-bootstrap.php', PHP_BINARY, 1 );
+check( 'Locator bricht nach der Frist ab und liefert NULL', $slowLoc->locate( 'Egal' ) === NULL && microtime( TRUE ) - $t < 10 );
 
 array_map( 'unlink', glob( $probeDir . '/*' ) );
 @rmdir( $probeDir );

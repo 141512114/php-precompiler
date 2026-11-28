@@ -26,7 +26,7 @@ if ( $__recDir !== FALSE && $__recDir !== '' ) {
                 get_included_files(),
                 static fn ( string $file ): bool => $file !== $__recSelf
             ) ),
-        ], JSON_UNESCAPED_SLASHES );
+        ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE );
 
         if ( $line === FALSE ) {
             return;

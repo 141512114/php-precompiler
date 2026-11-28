@@ -13,12 +13,22 @@ final class PreloadProbe
     private const REDECLARE = '/Cannot redeclare (?:function )?\S+ \(previously declared in .+?\) in (.+?) on line \d+/';
     private const UNLINKED  = '/Can\'t preload unlinked class (\S+): (.+?) in .+? on line \d+/';
 
+    /** Prüfcode: Der Preload muss tatsächlich gelaufen sein, sonst wird opcache.preload still ignoriert. */
+    private const CODE = <<<'PHP'
+if ( !function_exists( 'opcache_get_status' ) ) { exit( 0 ); }
+$s = opcache_get_status( FALSE );
+if ( !is_array( $s ) || empty( $s['preload_statistics'] ) || !is_array( $s['preload_statistics'] ) ) { exit( 0 ); }
+echo 'PHPPC_PROBE_OK';
+PHP;
+
     /**
      * @param array<string, string> $extraIni z. B. [ 'opcache.preload_user' => 'www-data' ]
+     * @param int $timeout Frist für den Probestart in Sekunden.
      */
     public function __construct(
         private readonly string $phpBinary = PHP_BINARY,
-        private readonly array $extraIni = []
+        private readonly array $extraIni = [],
+        private readonly int $timeout = 120
     ) {}
 
     public function run( string $preloadFile ): ProbeResult
@@ -50,43 +60,20 @@ final class PreloadProbe
             $command[] = $key . '=' . $value;
         }
 
-        array_push( $command, '-r', 'echo "PHPPC_PROBE_OK";' );
+        array_push( $command, '-r', self::CODE );
 
-        $process = @proc_open( $command, [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
+        $run = ProcessRunner::run( $command, $this->timeout );
 
-        if ( !is_resource( $process ) ) {
+        if ( !$run['started'] ) {
             return new ProbeResult( FALSE, 'PHP-Prozess konnte nicht gestartet werden: ' . $this->phpBinary );
         }
 
-        // Beide Pipes nacheinander zu lesen kann bei voller Pipe blockieren, daher gemeinsam abfragen.
-        $buffers = [ 1 => '', 2 => '' ];
-        $open    = [ 1 => $pipes[1], 2 => $pipes[2] ];
+        $output = $run['stderr'] . $run['stdout'];
+        $exit   = $run['exit'];
 
-        while ( $open !== [] ) {
-
-            $read = $open;
-            $w    = $e = NULL;
-
-            if ( stream_select( $read, $w, $e, 5 ) === FALSE ) {
-                break;
-            }
-
-            foreach ( $read as $stream ) {
-
-                $index          = array_search( $stream, $open, TRUE );
-                $buffers[$index] .= (string) fread( $stream, 8192 );
-
-                if ( feof( $stream ) ) {
-                    fclose( $stream );
-                    unset( $open[$index] );
-                }
-
-            }
-
+        if ( $run['timedOut'] ) {
+            return new ProbeResult( FALSE, 'Zeitüberschreitung beim Probestart (' . $this->timeout . ' s)', NULL, [], $output );
         }
-
-        $exit   = proc_close( $process );
-        $output = $buffers[2] . $buffers[1];
 
         $unlinked = [];
 
@@ -96,14 +83,16 @@ final class PreloadProbe
             }
         }
 
-        $ok = $exit === 0 && str_contains( $buffers[1], 'PHPPC_PROBE_OK' );
+        $ok = $exit === 0 && str_contains( $run['stdout'], 'PHPPC_PROBE_OK' );
 
         $fatal   = NULL;
         $culprit = NULL;
 
         if ( !$ok ) {
 
-            if ( preg_match( '/^(?:PHP )?Fatal error:\s*(.+)$/m', $output, $m ) ) {
+            if ( $exit === 0 && !str_contains( $run['stdout'], 'PHPPC_PROBE_OK' ) ) {
+                $fatal = 'Preload nicht aktiv: OPcache fehlt oder Preload wurde nicht ausgeführt';
+            } elseif ( preg_match( '/^(?:PHP )?Fatal error:\s*(.+)$/m', $output, $m ) ) {
                 $fatal = trim( $m[1] );
             } elseif ( preg_match( '/^(?:PHP )?(?:Parse|Warning|Notice).*$/m', $output, $m ) ) {
                 $fatal = trim( $m[0] );
