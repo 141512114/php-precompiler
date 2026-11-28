@@ -1,0 +1,2 @@
+<?php
+include 'logger.php';
