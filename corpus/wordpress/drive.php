@@ -58,6 +58,8 @@ function fetch( string $url, string $method, string $jar, ?array $form, bool $mu
 		CURLOPT_COOKIEJAR      => $jar,
 		CURLOPT_COOKIEFILE     => $jar,
 		CURLOPT_TIMEOUT        => 60,
+		// Fester Browser-User-Agent: CF7 wertet leere/kurze User-Agents als Spam
+		CURLOPT_USERAGENT      => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
 		CURLOPT_HTTPHEADER     => [ 'Accept-Language: en-US' ],
 	] );
 	if ( $method === 'POST' ) {
@@ -74,6 +76,26 @@ function fetch( string $url, string $method, string $jar, ?array $form, bool $mu
 	$status = (int) curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
 	$type = (string) curl_getinfo( $ch, CURLINFO_CONTENT_TYPE );
 	return [ $status, $type, $body ];
+}
+
+/**
+ * Liest die versteckten Felder (input type=hidden) des ersten CF7-Formulars aus einer Antwort,
+ * so wie ein Browser sie mitsenden würde.
+ */
+function hiddenFields( string $html ): array {
+	$fields = [];
+	if ( !preg_match( '#<form[^>]*class="[^"]*wpcf7-form[^"]*"[^>]*>(.*?)</form>#s', $html, $form ) ) {
+		return $fields;
+	}
+	preg_match_all( '#<input\b[^>]*>#i', $form[1], $inputs );
+	foreach ( $inputs[0] as $input ) {
+		if ( !preg_match( '/\btype="hidden"/i', $input ) || !preg_match( '/\bname="([^"]*)"/i', $input, $n ) ) {
+			continue;
+		}
+		preg_match( '/\bvalue="([^"]*)"/i', $input, $v );
+		$fields[ html_entity_decode( $n[1] ) ] = html_entity_decode( $v[1] ?? '' );
+	}
+	return $fields;
 }
 
 /**
@@ -107,10 +129,17 @@ for ( $run = 1; $run <= $repeat; $run++ ) {
 
 	foreach ( $flows as $flow ) {
 		$jar = tempnam( sys_get_temp_dir(), 'wpjar' );
+		$previous = '';
 		foreach ( $flow['steps'] as $j => $step ) {
 			$method = $step['method'] ?? 'GET';
 			$multipart = ( $step['encoding'] ?? '' ) === 'multipart';
-			[ $status, $type, $body ] = fetch( $base . $step['path'], $method, $jar, $step['form'] ?? NULL, $multipart );
+			$form = $step['form'] ?? NULL;
+			if ( !empty( $step['form_from_previous'] ) ) {
+				// versteckte Felder der vorherigen Antwort, feste Werte aus "form" haben Vorrang
+				$form = array_merge( hiddenFields( $previous ), $form ?? [] );
+			}
+			[ $status, $type, $body ] = fetch( $base . $step['path'], $method, $jar, $form, $multipart );
+			$previous = $body;
 			store( $dir, sprintf( 'flow-%s-%d', $flow['name'], $j + 1 ), $status, $type, $body, $patterns );
 		}
 		unlink( $jar );

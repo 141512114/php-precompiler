@@ -92,11 +92,31 @@ if ! diff -rq -x '*.raw.html' "$BUILD/out-a" "$BUILD/out-b" > "$BUILD/diff.txt";
 	cat "$BUILD/diff.txt"
 	STATUS=1
 fi
-if ! diff "$BUILD/log-a.txt" "$BUILD/log-b.txt" > "$BUILD/log-diff.txt"; then
-	echo "Abweichungen im PHP-Log:"
+# (b) Request-Phase: Log von B ohne die Startzeilen muss dem Log von A entsprechen
+START_LINES=$(wc -l < "$BUILD/log-b-start.txt" | tr -d ' ')
+tail -n +$(( START_LINES + 1 )) "$BUILD/log-b.txt" > "$BUILD/log-b-requests.txt"
+if ! diff "$BUILD/log-a.txt" "$BUILD/log-b-requests.txt" > "$BUILD/log-diff.txt"; then
+	echo "Abweichungen im PHP-Log der Request-Phase:"
 	cat "$BUILD/log-diff.txt"
 	STATUS=1
 fi
-echo "Davon beim Preload-Start (vor dem ersten Request): $(wc -l < "$BUILD/log-b-start.txt" | tr -d ' ') Zeilen, Request-Phase: $(( $(wc -l < "$BUILD/log-b.txt") - $(wc -l < "$BUILD/log-b-start.txt") )) Zeilen"
-[ "$STATUS" -eq 0 ] && echo "Keine Abweichungen: Ausgaben und Log von A und B sind identisch."
+# (c) Startzeilen: nur "Can't preload unlinked class X" mit X im Bericht (unlinked) sind erwartet
+php -r '
+$report = json_decode( file_get_contents( $argv[1] ), TRUE );
+$known = [];
+foreach ( $report[ "unlinked" ] ?? [] as $k => $v ) {
+	$known[] = is_string( $k ) ? $k : ( is_array( $v ) ? ( $v[ "class" ] ?? "" ) : "" );
+}
+$bad = 0;
+foreach ( file( $argv[2], FILE_IGNORE_NEW_LINES ) as $line ) {
+	if ( preg_match( "/PHP Warning:  Can\\x27t preload unlinked class ([^:]+):/", $line, $m ) && in_array( $m[ 1 ], $known, TRUE ) ) {
+		echo "erwartet (im Bericht): " . $m[ 1 ] . "\n";
+	} else {
+		echo "UNERWARTET beim Preload-Start: $line\n";
+		$bad++;
+	}
+}
+exit( $bad > 0 ? 1 : 0 );
+' "$BUILD/preload-report.json" "$BUILD/log-b-start.txt" || STATUS=1
+[ "$STATUS" -eq 0 ] && echo "Keine Abweichungen: Antworten identisch, Request-Log identisch, Startwarnungen alle im Bericht."
 exit $STATUS

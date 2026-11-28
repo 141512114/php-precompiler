@@ -33,5 +33,10 @@
 		"name": "popular-products-random",
 		"pattern": "#<section aria-label=\"Popular Products\">.*?</section>#s",
 		"replacement": "<section aria-label=\"Popular Products\">RANDOM</section>"
+	},
+	{
+		"name": "cf7-posted-data-hash",
+		"pattern": "/\"posted_data_hash\":\"[0-9a-f]{32}\"/",
+		"replacement": "\"posted_data_hash\":\"HASH\""
 	}
 ]
