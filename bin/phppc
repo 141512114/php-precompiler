@@ -6,6 +6,9 @@
  *
  *   phppc analyze <datei>            Zeigt Include-Graph und Sicherheitsbewertung.
  *   phppc compile <datei> [ziel]     Kompiliert eine Datei (Ausgabe nach stdout oder Ziel).
+ *   phppc preload <verzeichnis> <ziel.php> [--report=<datei.json>]
+ *                 [--bootstrap=<datei.php>] [--preload-user=<name>]
+ *                                    Erzeugt aus Aufzeichnungen eine OPcache-Preload-Datei.
  *
  * Die Kompilierung gehört als Build-Schritt ins Deployment, nicht in den
  * Request-Pfad — siehe docs/CONCEPT.md, Abschnitt 6.
@@ -16,6 +19,12 @@ use General\Analysis\InlineSafetyChecker;
 use General\Analysis\TokenScanner;
 use General\Compile\Compiler;
 use General\Compile\CompileStatus;
+use General\Preload\DependencyLocator;
+use General\Preload\PreloadGenerator;
+use General\Preload\PreloadProbe;
+use General\Preload\PreloadReport;
+use General\Preload\PreloadWriter;
+use General\Preload\RecordingSet;
 
 $autoload = __DIR__ . '/../vendor/autoload.php';
 
@@ -36,6 +45,10 @@ const C_BLUE  = "\033[34m";
 
 $command = $argv[ 1 ] ?? NULL;
 $file    = $argv[ 2 ] ?? NULL;
+
+if ( $command === 'preload' ) {
+    exit( commandPreload( array_slice( $argv, 2 ) ) );
+}
 
 if ( $command === NULL || $file === NULL ) {
     usage();
@@ -61,7 +74,9 @@ function usage(): void
 {
     echo C_BOLD . "phppc" . C_RESET . " — PHP Precompiler\n\n";
     echo "  phppc analyze <datei>           Include-Graph und Sicherheitsbewertung anzeigen\n";
-    echo "  phppc compile <datei> [ziel]    Datei kompilieren\n\n";
+    echo "  phppc compile <datei> [ziel]    Datei kompilieren\n";
+    echo "  phppc preload <verzeichnis> <ziel.php> [--report=<datei.json>] [--bootstrap=<datei.php>] [--preload-user=<name>]\n";
+    echo "                                  Preload-Datei aus Aufzeichnungen erzeugen\n\n";
 }
 
 /**
@@ -221,6 +236,118 @@ function commandCompile( string $path, ?string $target ): int
     ) );
 
     return $result->getStatus() === CompileStatus::SOURCE_INVALID ? 1 : 0;
+}
+
+/**
+ * Erzeugt aus einem Aufzeichnungsverzeichnis eine Preload-Datei.
+ *
+ * @param string[] $args Argumente nach dem Befehlsnamen.
+ */
+function commandPreload( array $args ): int
+{
+    $positional = [];
+    $options    = [];
+
+    foreach ( $args as $arg ) {
+
+        if ( !str_starts_with( $arg, '--' ) ) {
+            $positional[] = $arg;
+            continue;
+        }
+
+        $name = explode( '=', substr( $arg, 2 ), 2 );
+
+        if ( !in_array( $name[ 0 ], [ 'report', 'bootstrap', 'preload-user' ], TRUE ) || !isset( $name[ 1 ] ) || $name[ 1 ] === '' ) {
+            fwrite( STDERR, "Unbekannte oder unvollständige Option: $arg\n" );
+            usage();
+            return 1;
+        }
+
+        $options[ $name[ 0 ] ] = $name[ 1 ];
+
+    }
+
+    if ( count( $positional ) !== 2 ) {
+        usage();
+        return 1;
+    }
+
+    [ $dir, $target ] = $positional;
+
+    try {
+
+        $bootstrap = $options[ 'bootstrap' ] ?? NULL;
+
+        if ( $bootstrap !== NULL && ( $bootstrap = realpath( $bootstrap ) ) === FALSE ) {
+            throw new RuntimeException( 'Bootstrap-Datei nicht gefunden: ' . $options[ 'bootstrap' ] );
+        }
+
+        $extraIni = isset( $options[ 'preload-user' ] ) ? [ 'opcache.preload_user' => $options[ 'preload-user' ] ] : [];
+
+        $set     = RecordingSet::fromDirectory( $dir, realpath( __DIR__ . '/preload-recorder.php' ) );
+        $locator = $bootstrap === NULL ? NULL : new DependencyLocator( $bootstrap );
+        $report  = ( new PreloadGenerator( new PreloadWriter(), new PreloadProbe( PHP_BINARY, $extraIni ) ) )
+            ->generate( $set, $target, $locator );
+
+        if ( isset( $options[ 'report' ] ) ) {
+
+            $json = json_encode( $report->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+
+            if ( $json === FALSE || file_put_contents( $options[ 'report' ], $json . "\n" ) === FALSE ) {
+                throw new RuntimeException( 'Konnte Bericht nicht nach ' . $options[ 'report' ] . ' schreiben.' );
+            }
+
+        }
+
+    } catch ( Throwable $e ) {
+
+        fwrite( STDERR, C_RED . 'Fehler: ' . $e->getMessage() . C_RESET . "\n" );
+
+        return 1;
+
+    }
+
+    printPreloadReport( $report, $target );
+
+    return 0;
+}
+
+function printPreloadReport( PreloadReport $report, string $target ): void
+{
+    echo "\n" . C_BOLD . "Preload-Bericht" . C_RESET . "\n";
+    echo C_DIM . str_repeat( '─', 72 ) . C_RESET . "\n";
+    echo "Ziel:           $target\n";
+    echo "Requests:       " . $report->requests() . "\n";
+    echo "Aufgezeichnet:  " . $report->recorded() . "\n";
+    echo "Vorgeladen:     " . count( $report->preloaded() ) . "\n";
+    printf( "Quote:          %.1f %%\n", $report->ratio() * 100 );
+    echo "Probestarts:    " . $report->probeRuns() . "\n";
+
+    if ( $report->missing() !== [] ) {
+        echo C_YELL . "Fehlend:        " . count( $report->missing() ) . C_RESET . "\n";
+    }
+
+    if ( $report->brokenLines() > 0 ) {
+        echo C_YELL . "Kaputte Zeilen: " . $report->brokenLines() . C_RESET . "\n";
+    }
+
+    foreach ( [
+        'Ausgeschlossen' => [ $report->excluded(), C_RED ],
+        'Nachgetragen'   => [ $report->added(), C_DIM ],
+        'Unlinked'       => [ $report->unlinked(), C_YELL ],
+    ] as $title => [ $items, $color ] ) {
+
+        if ( $items === [] ) continue;
+
+        echo "\n" . C_BOLD . $title . C_RESET . " (" . count( $items ) . ")\n";
+
+        foreach ( $items as $key => $reason ) {
+            echo "  $color$key" . C_RESET . "\n    " . C_DIM . "→ $reason" . C_RESET . "\n";
+        }
+
+    }
+
+    echo "\n";
 }
 
 function relative( string $path, string $root ): string

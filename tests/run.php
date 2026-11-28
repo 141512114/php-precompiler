@@ -632,6 +632,37 @@ exec( 'rm -rf ' . escapeshellarg( $genDir ) );
 
 ####################################################################
 
+echo "\n\033[1mPreload – CLI\033[0m\n";
+
+$cliDir = realpath( sys_get_temp_dir() ) . '/phppc-cli-' . getmypid();
+mkdir( $cliDir . '/rec', 0777, TRUE );
+mkdir( $cliDir . '/leer' );
+file_put_contents( $cliDir . '/rec/all.ndjson', str_replace( '@FIXTURES@', $pf, file_get_contents( $pf . '/generator/all.ndjson' ) ) );
+
+$cliTarget = $cliDir . '/preload.php';
+$cliReport = $cliDir . '/report.json';
+$root      = dirname( __DIR__ );
+$cliPhppc  = escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $root . '/bin/phppc' );
+
+exec( $cliPhppc . ' preload ' . escapeshellarg( $cliDir . '/rec' ) . ' ' . escapeshellarg( $cliTarget ) . ' --report=' . escapeshellarg( $cliReport ) . ' 2>&1', $cliOut, $cliExit );
+check( 'CLI erzeugt Preload und Bericht', $cliExit === 0 && is_file( $cliTarget ) && is_array( json_decode( (string) @file_get_contents( $cliReport ), TRUE ) ), implode( "\n", $cliOut ) );
+
+exec( $cliPhppc . ' preload ' . escapeshellarg( $cliDir . '/leer' ) . ' ' . escapeshellarg( $cliDir . '/x.php' ) . ' 2>&1', $o, $exitEmpty );
+check( 'CLI meldet leeres Verzeichnis mit Exit 1', $exitEmpty === 1 );
+
+exec( $cliPhppc . ' preload ' . escapeshellarg( $cliDir . '/rec' ) . ' ' . escapeshellarg( $cliDir . '/y.php' ) . ' --unbekannt 2>&1', $o, $exitOpt );
+check( 'CLI lehnt unbekannte Option ab', $exitOpt === 1 && !is_file( $cliDir . '/y.php' ) );
+
+exec( $cliPhppc . ' preload 2>&1', $o, $exitArgs );
+check( 'CLI ohne Argumente: Exit 1', $exitArgs === 1 );
+
+exec( $cliPhppc . ' analyze ' . escapeshellarg( $root . '/tests/fixtures/safe/root.php' ) . ' 2>&1', $o, $exitAnalyze );
+check( 'analyze funktioniert weiterhin', $exitAnalyze === 0 );
+
+exec( 'rm -rf ' . escapeshellarg( $cliDir ) );
+
+####################################################################
+
 printf(
     "\n\033[1m%d bestanden, %d fehlgeschlagen\033[0m\n",
     $passed,
