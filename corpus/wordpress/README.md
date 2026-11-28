@@ -44,3 +44,10 @@ FPM läuft als Daemon (`start.sh`), nicht als PID 1.
 
 - `pages.txt`: 13 öffentliche Pfade (der 404-Pfad liefert 404, alle anderen 200).
 - `flows.json`: zwei Abläufe mit Zustand (Warenkorb mit Cookie-Sitzung, Kontaktformular). Der CF7-Schritt muss als `multipart/form-data` gesendet werden (`"encoding": "multipart"`). CF7 antwortet im Container mit `mail_failed`, weil kein Mailserver vorhanden ist. Das ist deterministisch.
+
+## Treiber und End-to-End-Prüfung
+
+- `drive.php <basis-url> <out-dir> [--repeat=N] [--normalize=normalize.json]` ruft `pages.txt` und `flows.json` ab und schreibt je Abruf `<out>/<lauf>/<name>.html` (normalisiert) und `<name>.raw.html` (unverändert). Läuft auf dem Mac.
+- `normalize.json`: Muster nur für Werte, die sich nachweislich zwischen zwei Läufen ohne Preload ändern (Nonces, Zeitstempel, `uniqid`, zufällig gewählte verwandte Produkte). Jedes Muster hat einen Namen.
+- `bash corpus/wordpress/preload-e2e.sh`: Reset, Aufwärmen mit Sonde, `phppc preload`, Lauf A (ohne) und B (mit Preload), Vergleich von Antworten und PHP-Log. Exit 0 nur bei Gleichheit. Ergebnisse unter `build/` (`preload-report.json`, `out-a`, `out-b`, `log-a.txt`, `log-b.txt`). Am Ende ist der Preload ausgeschaltet.
+- Reihenfolge: `up.sh` -> `setup.sh` -> `preload-e2e.sh`.

@@ -1,0 +1,37 @@
+[
+	{
+		"name": "quantity-id",
+		"pattern": "/quantity_[0-9a-f]{13}/",
+		"replacement": "quantity_UNIQID"
+	},
+	{
+		"name": "wpnonce-remove-item",
+		"pattern": "/_wpnonce=[0-9a-f]{10}/",
+		"replacement": "_wpnonce=NONCE"
+	},
+	{
+		"name": "store-api-nonce-timestamp",
+		"pattern": "/%22Nonce-Timestamp%22%3A\\d+/",
+		"replacement": "%22Nonce-Timestamp%22%3ATS"
+	},
+	{
+		"name": "store-api-nonce-timestamp-js",
+		"pattern": "/wcStoreApiNonceTimestamp: '\\d+'/",
+		"replacement": "wcStoreApiNonceTimestamp: 'TS'"
+	},
+	{
+		"name": "store-api-cart-token",
+		"pattern": "/%22Cart-Token%22%3A%22[A-Za-z0-9._%-]+?%22%2C/",
+		"replacement": "%22Cart-Token%22%3A%22TOKEN%22%2C"
+	},
+	{
+		"name": "related-products-random",
+		"pattern": "#<section class=\"related products\">.*?</section>#s",
+		"replacement": "<section class=\"related products\">RANDOM</section>"
+	},
+	{
+		"name": "popular-products-random",
+		"pattern": "#<section aria-label=\"Popular Products\">.*?</section>#s",
+		"replacement": "<section aria-label=\"Popular Products\">RANDOM</section>"
+	}
+]
