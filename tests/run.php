@@ -508,6 +508,39 @@ check( 'write() wirft bei nicht schreibbarem Ziel', $wThrows );
 @unlink( $wTarget );
 @rmdir( $wDir );
 
+echo "\n\033[1mPreload – Probestart\033[0m\n";
+
+$probeDir = sys_get_temp_dir() . '/phppc-probe-' . getmypid();
+mkdir( $probeDir );
+$probe    = new \General\Preload\PreloadProbe();
+$probeRun = function ( array $files ) use ( $writer, $probe, $probeDir ) {
+    $target = $probeDir . '/preload-' . count( glob( $probeDir . '/preload-*' ) ) . '.php';
+    $writer->write( $files, $target );
+    return $probe->run( $target );
+};
+$pf = $fixtures . '/preload';
+
+$r = $probeRun( [ $pf . '/redeclare/a.php', $pf . '/redeclare/b.php' ] );
+check( 'Redeclare scheitert', !$r->ok() );
+check( 'Schuldige Datei ist die zweite', $r->culprit() !== NULL && realpath( $r->culprit() ) === realpath( $pf . '/redeclare/b.php' ), (string) $r->culprit() );
+
+$r = $probeRun( [ $pf . '/linkOrder/child.php', $pf . '/linkOrder/parent.php' ] );
+check( 'Reihenfolge Kind vor Eltern startet sauber', $r->ok() && $r->unlinked() === [], $r->output() );
+
+$r = $probeRun( [ $pf . '/orphan/orphan.php' ] );
+check( 'Fehlende Elternklasse ist nur Warnung', $r->ok(), $r->output() );
+check( 'Unlinked-Klasse mit Grund gemeldet', $r->unlinked() === [ 'PhppcOrphan' => 'Unknown parent PhppcMissing' ], $r->output() );
+
+$r = $probeRun( [ $pf . '/pluggable/pluggable.php' ] );
+check( 'Bedingte Funktion startet sauber', $r->ok(), $r->output() );
+
+file_put_contents( $probeDir . '/kaputt.php', "<?php\nfunction (\n" );
+$r = $probeRun( [ $probeDir . '/kaputt.php' ] );
+check( 'Fataler Fehler ohne Redeclare hat keinen Schuldigen', !$r->ok() && $r->culprit() === NULL, $r->output() );
+
+array_map( 'unlink', glob( $probeDir . '/*' ) );
+@rmdir( $probeDir );
+
 ####################################################################
 
 printf(
