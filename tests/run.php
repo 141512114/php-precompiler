@@ -1,0 +1,424 @@
+<?php
+
+/**
+ * Minimaler Test-Runner ohne externe Abhängigkeiten.
+ *
+ * Sobald PHPUnit im Projekt liegt, sollten diese Fälle dorthin wandern.
+ * Bis dahin gilt: lieber ein einfacher Runner als gar keine Tests — bei einem
+ * Werkzeug, das fremden Code transformiert, ist eine Testsuite kein Extra.
+ *
+ * Aufruf:  php tests/run.php
+ */
+
+require_once __DIR__ . '/../vendor/autoload.php';
+
+use General\Analysis\IncludeGraph;
+use General\Analysis\InlineSafetyChecker;
+use General\Analysis\TokenScanner;
+use General\Cache\FileCache;
+use General\Compile\Compiler;
+use General\Compile\CompileResult;
+use General\Compile\CompileStatus;
+
+$fixtures = __DIR__ . '/fixtures';
+
+$passed = 0;
+$failed = 0;
+$failures = [];
+
+/**
+ * Prüft eine Bedingung und protokolliert das Ergebnis.
+ */
+function check( string $name, bool $condition, string $detail = '' ): void
+{
+    global $passed, $failed, $failures;
+
+    if ( $condition ) {
+
+        $passed++;
+        printf( "  \033[32m✓\033[0m %s\n", $name );
+
+    } else {
+
+        $failed++;
+        $failures[] = $name . ( $detail !== '' ? " — $detail" : '' );
+        printf( "  \033[31m✗\033[0m %s%s\n", $name, $detail !== '' ? "  ($detail)" : '' );
+
+    }
+}
+
+/**
+ * Baut Graph und Prüfer für eine Fixture-Wurzeldatei.
+ *
+ * @return array{0: IncludeGraph, 1: InlineSafetyChecker}
+ */
+function analyse( string $root ): array
+{
+    $graph   = ( new IncludeGraph() )->build( $root );
+    $checker = new InlineSafetyChecker( $graph );
+
+    return [ $graph, $checker ];
+}
+
+/**
+ * Liefert das erste Include der Wurzeldatei samt Prüfbericht.
+ */
+function firstIncludeReport( string $root ): array
+{
+    [ $graph, $checker ] = analyse( $root );
+
+    $facts    = $graph->getFacts( realpath( $root ) );
+    $includes = $facts?->getIncludes() ?? [];
+
+    if ( $includes === [] ) return [ NULL, NULL, $graph ];
+
+    return [ $includes[ 0 ], $checker->check( $includes[ 0 ] ), $graph ];
+}
+
+/**
+ * Prüft, ob einer der Blocker den gesuchten Text enthält.
+ */
+function blockerMatches( ?object $report, string $needle ): bool
+{
+    if ( $report === NULL ) return FALSE;
+
+    foreach ( $report->getBlockers() as $blocker ) {
+
+        if ( stripos( $blocker, $needle ) !== FALSE ) return TRUE;
+
+    }
+
+    return FALSE;
+}
+
+####################################################################
+echo "\n\033[1mPositivfall — darf eingebettet werden\033[0m\n";
+####################################################################
+
+[ $include, $report ] = firstIncludeReport( "$fixtures/safe/root.php" );
+
+check( 'Include wird gefunden', $include !== NULL );
+check( 'Pfad ist statisch aufgelöst', $include?->hasStaticPath() === TRUE );
+check(
+    'Als einbettbar eingestuft',
+    $report?->isSafe() === TRUE,
+    $report === NULL ? 'kein Bericht' : implode( ' | ', $report->getBlockers() )
+);
+
+####################################################################
+echo "\n\033[1mMagische Konstanten — werden aufgelöst statt zu blockieren\033[0m\n";
+####################################################################
+
+[ $include, $report, $graph ] = firstIncludeReport( "$fixtures/magicConstants/root.php" );
+
+check(
+    '__DIR__ in der Zieldatei → einbettbar',
+    $report?->isSafe() === TRUE,
+    $report === NULL ? 'kein Include gefunden' : implode( ' | ', $report->getBlockers() )
+);
+check(
+    '__DIR__ in der Zieldatei → Hinweis auf aufgelöste Konstante',
+    $report !== NULL && array_filter( $report->getWarnings(), static fn( $w ) => stripos( $w, 'aufgelöst' ) !== FALSE ) !== []
+);
+
+$loggerPath = realpath( "$fixtures/magicConstants/logger.php" );
+$prepared   = $graph->getSource( $loggerPath );
+
+check( 'Genau eine Konstante wurde aufgelöst', $prepared?->getResolvedConstants() === 1 );
+check(
+    'Aufbereitete Quelle enthält den Verzeichnispfad als Literal',
+    $prepared !== NULL && str_contains( $prepared->getSource(), "'" . dirname( $loggerPath ) . "'" )
+);
+check(
+    'Aufbereitete Quelle enthält kein __DIR__ mehr',
+    $prepared !== NULL && stripos( $prepared->getSource(), '__DIR__' ) === FALSE
+);
+
+$resolver = new \General\Analysis\MagicConstantResolver();
+$mcSource = "<?php\n// __DIR__ im Kommentar\n\$a = '__FILE__';\n\$b = __LINE__;\n\$c = __DIR__;\n\$d = __FILE__;\n";
+$mcOut    = $resolver->resolve( $mcSource, '/x/y/z.php', $mcCount );
+
+check( 'Resolver ersetzt nur echte Konstanten (3 von 5 Vorkommen)', $mcCount === 3, "ersetzt: $mcCount" );
+check( 'Resolver lässt Kommentar und String unangetastet', str_contains( $mcOut, '// __DIR__ im Kommentar' ) && str_contains( $mcOut, "'__FILE__'" ) );
+check( 'Resolver setzt Zeile, Verzeichnis und Datei ein', str_contains( $mcOut, '$b = 4;' ) && str_contains( $mcOut, "\$c = '/x/y';" ) && str_contains( $mcOut, "\$d = '/x/y/z.php';" ) );
+check( 'Resolver erhält die Zeilenanzahl', substr_count( $mcOut, "\n" ) === substr_count( $mcSource, "\n" ) );
+check( 'Resolver.count() zählt ohne zu verändern', $resolver->count( $mcSource ) === 3 );
+
+$resolved = ( new Compiler() )->compile( "$fixtures/magicConstants/root.php" );
+
+check( 'Compiler bettet die Datei mit __DIR__ ein', count( $resolved->getInlined() ) === 1 && $resolved->getStatus() === CompileStatus::COMPILED );
+check( 'Kompilat ist an den Pfad gebunden', $resolved->isBoundToPath() === TRUE );
+check( 'Kompilat enthält absoluten Pfad statt __DIR__', !str_contains( $resolved->getContent(), '__DIR__' ) && str_contains( $resolved->getContent(), dirname( $loggerPath ) ) );
+
+$unresolved = Compiler::withoutMagicConstantResolution()->compile( "$fixtures/magicConstants/root.php" );
+
+check( 'Ohne Auflösung: Datei mit __DIR__ wird nicht eingebettet', $unresolved->getInlined() === [] && count( $unresolved->getSkipped() ) === 1 );
+check(
+    'Ohne Auflösung: korrekt begründet',
+    blockerMatches( $unresolved->getSkipped()[ 0 ][ 'report' ] ?? NULL, '__DIR__' )
+);
+check( 'Ohne Auflösung: Kompilat ist nicht pfadgebunden', $unresolved->isBoundToPath() === FALSE );
+
+####################################################################
+echo "\n\033[1mNegativfälle — dürfen NICHT eingebettet werden\033[0m\n";
+####################################################################
+
+$negativeCases = [
+    'top-level return in der Zieldatei' => [ 'topLevelReturn/root.php', 'return' ],
+    'require_once mehrfach erreicht'    => [ 'onceMultiple/root.php',   'mehrfach' ],
+    'bedingtes Include'                 => [ 'conditional/root.php',    'bedingten' ],
+    'Include in Wert-Position'          => [ 'valuePosition/root.php',  'Wert' ],
+    'Include innerhalb einer Funktion'  => [ 'inFunction/root.php',     'Funktion' ],
+    'declare() in der Zieldatei'        => [ 'declareStmt/root.php',    'declare' ],
+    '__halt_compiler() in der Zieldatei' => [ 'haltCompiler/root.php',  '__halt_compiler' ],
+    'abweichender Namespace'            => [ 'namespaceMismatch/root.php', 'Namespace' ],
+];
+
+foreach ( $negativeCases as $label => [ $file, $needle ] ) {
+
+    [ , $report ] = firstIncludeReport( "$fixtures/$file" );
+
+    check(
+        "$label → blockiert",
+        $report !== NULL && !$report->isSafe(),
+        $report === NULL ? 'kein Include gefunden' : 'wurde fälschlich freigegeben'
+    );
+
+    check(
+        "$label → korrekt begründet",
+        blockerMatches( $report, $needle ),
+        $report === NULL ? '-' : implode( ' | ', $report->getBlockers() )
+    );
+
+}
+
+####################################################################
+echo "\n\033[1mDynamische Pfade\033[0m\n";
+####################################################################
+
+[ $graph ] = analyse( "$fixtures/dynamicPath/root.php" );
+
+$dynamicIncludes = $graph->getFacts( realpath( "$fixtures/dynamicPath/root.php" ) )->getIncludes();
+
+check( 'Beide dynamischen Includes werden erfasst', count( $dynamicIncludes ) === 2, 'gefunden: ' . count( $dynamicIncludes ) );
+check( 'Verkettung mit Variable ist nicht statisch', $dynamicIncludes[ 0 ]->hasStaticPath() === FALSE );
+check( 'String-Interpolation ist nicht statisch', ( $dynamicIncludes[ 1 ] ?? NULL )?->hasStaticPath() === FALSE );
+
+####################################################################
+echo "\n\033[1mScheinbare Includes in Kommentaren und Strings\033[0m\n";
+####################################################################
+
+$scanner = new TokenScanner();
+$facts   = $scanner->scanFile( "$fixtures/disguised/root.php" );
+
+check(
+    'Kein Include in Kommentaren, Strings oder Heredoc gefunden',
+    count( $facts->getIncludes() ) === 0,
+    'fälschlich gefunden: ' . count( $facts->getIncludes() )
+);
+
+####################################################################
+echo "\n\033[1mZyklen\033[0m\n";
+####################################################################
+
+[ $graph, $checker ] = analyse( "$fixtures/cycle/a.php" );
+
+check( 'Zyklus wird erkannt', $graph->getCycles() !== [] );
+
+$cycleInclude = $graph->getFacts( realpath( "$fixtures/cycle/a.php" ) )->getIncludes()[ 0 ];
+
+check( 'Analyse terminiert trotz Zyklus', TRUE );
+check( 'Zyklisches Include wird blockiert', !$checker->check( $cycleInclude )->isSafe() );
+
+####################################################################
+echo "\n\033[1mGemischte HTML/PHP-Zieldateien\033[0m\n";
+####################################################################
+
+[ , $report, $graph ] = firstIncludeReport( "$fixtures/mixedHtml/root.php" );
+
+$viewFacts = $graph->getFacts( realpath( "$fixtures/mixedHtml/view.php" ) );
+
+check( 'Inline-HTML in der Zieldatei wird erkannt', $viewFacts?->hasInlineHtml() === TRUE );
+check( 'Es wird ein Hinweis dazu ausgegeben', $report !== NULL && $report->getWarnings() !== [] );
+
+####################################################################
+echo "\n\033[1mDatei-Fakten\033[0m\n";
+####################################################################
+
+$factsReturn = $scanner->scanFile( "$fixtures/topLevelReturn/config.php" );
+check( 'top-level return wird erkannt', $factsReturn->hasTopLevelReturn() === TRUE );
+
+$factsFn = $scanner->scanFile( "$fixtures/onceMultiple/helper.php" );
+check( 'return in einer Funktion zählt nicht als top-level', $factsFn->hasTopLevelReturn() === FALSE );
+check( 'Funktionsdeklaration wird erfasst', in_array( 'helper', $factsFn->getDeclaredSymbols(), TRUE ) );
+
+####################################################################
+echo "\n\033[1mDifferential-Test — kompiliert muss identisch zum Original sein\033[0m\n";
+####################################################################
+
+$diffRoot = "$fixtures/differential/root.php";
+$result   = ( new Compiler() )->compile( $diffRoot );
+
+check( 'Etwas wurde tatsächlich eingebettet', $result->getInlined() !== [] );
+check( 'Ergebnis ist syntaktisch gültiges PHP', $result->isSyntacticallyValid() );
+
+// Beide Varianten ausführen und die Ausgabe byte-genau vergleichen.
+// Das ist der einzige Test, der wirklich beweist, dass die Transformation
+// die Bedeutung des Programms nicht verändert hat.
+$compiledPath = "$fixtures/differential/root.compiled.php";
+file_put_contents( $compiledPath, $result->getContent() );
+
+$originalOutput = shell_exec( escapeshellcmd( PHP_BINARY ) . ' ' . escapeshellarg( $diffRoot ) . ' 2>&1' );
+$compiledOutput = shell_exec( escapeshellcmd( PHP_BINARY ) . ' ' . escapeshellarg( $compiledPath ) . ' 2>&1' );
+
+check(
+    'Ausgabe ist byte-identisch',
+    $originalOutput === $compiledOutput,
+    $originalOutput === $compiledOutput
+        ? ''
+        : "\n      original: " . var_export( $originalOutput, TRUE )
+          . "\n      kompiliert: " . var_export( $compiledOutput, TRUE )
+);
+
+check(
+    'Manifest umfasst alle beteiligten Dateien',
+    count( $result->buildManifest() ) === 2,
+    'gefunden: ' . count( $result->buildManifest() )
+);
+
+@unlink( $compiledPath );
+
+####################################################################
+echo "\n\033[1m__halt_compiler — Kompilat bleibt unverändert\033[0m\n";
+####################################################################
+
+$haltFacts = $scanner->scanFile( "$fixtures/haltCompiler/data.php" );
+check( '__halt_compiler() wird erkannt', $haltFacts->hasHaltCompiler() === TRUE );
+
+$haltPath   = "$fixtures/haltCompiler/root.php";
+$haltResult = ( new Compiler() )->compile( $haltPath );
+
+check( 'Nichts wird eingebettet', $haltResult->getInlined() === [] && count( $haltResult->getSkipped() ) === 1 );
+check( 'Status ist UNCHANGED', $haltResult->getStatus() === CompileStatus::UNCHANGED );
+check( 'Kompilat entspricht der Quelle', $haltResult->getContent() === file_get_contents( $haltPath ) );
+check( 'Include bleibt als Statement stehen', str_contains( $haltResult->getContent(), "include 'data.php';" ) );
+
+####################################################################
+echo "\n\033[1mDefekte Quelldateien — robust statt abstürzend\033[0m\n";
+####################################################################
+
+// Die Analyse arbeitet mit dem Tokenizer ohne Parse; ein Syntaxfehler in der
+// Zieldatei fällt deshalb erst bei der Prüfung des Kompilats auf.
+$brokenPath   = "$fixtures/brokenSource/root.php";
+$brokenResult = ( new Compiler() )->compile( $brokenPath );
+
+check( 'Analyse einer Zieldatei mit Syntaxfehler wirft nicht', TRUE );
+check( 'Kompilat mit defekter Zieldatei wird erkannt → FALLBACK', $brokenResult->getStatus() === CompileStatus::FALLBACK, $brokenResult->getStatus()->value );
+check( 'Rückfall liefert die unveränderte Quelle', $brokenResult->getContent() === file_get_contents( $brokenPath ) );
+check( 'Rückfall nennt eine Fehlerursache', ( $brokenResult->getFailureReason() ?? '' ) !== '' );
+check( 'Eingebettetes gilt nach Rückfall als belassen', $brokenResult->getInlined() === [] && count( $brokenResult->getSkipped() ) === 1 );
+check( 'Rückfall-Ergebnis ist gültig und cachebar', $brokenResult->isSyntacticallyValid() && $brokenResult->isCacheable() );
+check( 'Rückfall verlangt Aufmerksamkeit', $brokenResult->getStatus()->needsAttention() === TRUE );
+
+$brokenRootPath   = "$fixtures/brokenSource/brokenRoot.php";
+$brokenRootResult = ( new Compiler() )->compile( $brokenRootPath );
+
+check( 'Defekte Wurzeldatei → SOURCE_INVALID', $brokenRootResult->getStatus() === CompileStatus::SOURCE_INVALID, $brokenRootResult->getStatus()->value );
+check( 'Defekte Wurzeldatei bleibt unverändert', $brokenRootResult->getContent() === file_get_contents( $brokenRootPath ) );
+check( 'Defekte Wurzeldatei ist trotzdem cachebar', $brokenRootResult->isCacheable() === TRUE );
+check( 'CompileResult::parses() meldet Fehler samt Zeile', !CompileResult::parses( file_get_contents( $brokenRootPath ), $parseMsg ) && str_contains( (string) $parseMsg, 'Zeile' ) );
+check( 'CompileResult::parses() akzeptiert gültigen Code', CompileResult::parses( "<?php echo 1;" ) === TRUE );
+
+####################################################################
+echo "\n\033[1mNichts einbettbar — Status UNCHANGED\033[0m\n";
+####################################################################
+
+$nothingPath   = "$fixtures/nothingInlinable/root.php";
+$nothingResult = ( new Compiler() )->compile( $nothingPath );
+
+check( 'Status ist UNCHANGED', $nothingResult->getStatus() === CompileStatus::UNCHANGED, $nothingResult->getStatus()->value );
+check( 'Nichts wurde eingebettet', $nothingResult->getInlined() === [] );
+check( 'Beide Includes wurden bewusst übergangen', count( $nothingResult->getSkipped() ) === 2, 'übergangen: ' . count( $nothingResult->getSkipped() ) );
+check( 'Quelle bleibt byte-identisch', $nothingResult->getContent() === file_get_contents( $nothingPath ) );
+check( 'Kein Fehlergrund, keine Aufmerksamkeit nötig', $nothingResult->getFailureReason() === NULL && !$nothingResult->getStatus()->needsAttention() );
+check( 'UNCHANGED ist cachebar', $nothingResult->isCacheable() === TRUE );
+
+####################################################################
+echo "\n\033[1mDifferential-Test mit magischen Konstanten\033[0m\n";
+####################################################################
+
+$magicRoot   = "$fixtures/magicDifferential/root.php";
+$magicResult = ( new Compiler() )->compile( $magicRoot );
+
+check( 'Etwas wurde tatsächlich eingebettet', $magicResult->getInlined() !== [] );
+check( 'Ergebnis ist syntaktisch gültiges PHP', $magicResult->isSyntacticallyValid() );
+check( 'Kompilat enthält kein echtes __FILE__/__DIR__/__LINE__ mehr', ( new \General\Analysis\MagicConstantResolver() )->count( $magicResult->getContent() ) === 0 );
+
+// Das Kompilat muss am selben Ort liegen, an dem es erzeugt wurde (pfadgebunden);
+// deshalb im selben Ordner ablegen, genau wie beim ersten Differential-Test.
+$magicCompiled = "$fixtures/magicDifferential/root.compiled.php";
+file_put_contents( $magicCompiled, $magicResult->getContent() );
+
+$magicOriginalOutput = shell_exec( escapeshellcmd( PHP_BINARY ) . ' ' . escapeshellarg( $magicRoot ) . ' 2>&1' );
+$magicCompiledOutput = shell_exec( escapeshellcmd( PHP_BINARY ) . ' ' . escapeshellarg( $magicCompiled ) . ' 2>&1' );
+
+check( 'Original liefert Ausgabe', is_string( $magicOriginalOutput ) && str_contains( $magicOriginalOutput, 'Teil: part.php' ) );
+check(
+    'Ausgabe ist byte-identisch (inkl. __FILE__, __DIR__, __LINE__)',
+    $magicOriginalOutput === $magicCompiledOutput,
+    $magicOriginalOutput === $magicCompiledOutput
+        ? ''
+        : "\n      original: " . var_export( $magicOriginalOutput, TRUE )
+          . "\n      kompiliert: " . var_export( $magicCompiledOutput, TRUE )
+);
+
+@unlink( $magicCompiled );
+
+####################################################################
+echo "\n\033[1mCache-Invalidierung über das Manifest\033[0m\n";
+####################################################################
+
+$cacheDir = sys_get_temp_dir() . '/phppc_cache_test_' . getmypid();
+$cache    = new FileCache( $cacheDir, 3600 );
+
+$cache->set( $diffRoot, $result->getContent(), $result->buildManifest() );
+
+check( 'Frisch geschriebener Eintrag ist gültig', $cache->has( $diffRoot ) === TRUE );
+
+// Ein Include ändern — nicht die Hauptdatei. Genau dieser Fall blieb bisher unbemerkt.
+$partial         = "$fixtures/differential/partial.php";
+$partialOriginal = file_get_contents( $partial );
+
+file_put_contents( $partial, $partialOriginal . "\n<!-- geändert -->\n" );
+clearstatcache();
+
+check(
+    'Änderung an einem Include invalidiert den Cache',
+    $cache->has( $diffRoot ) === FALSE,
+    'der Cache galt fälschlich weiterhin als gültig'
+);
+
+file_put_contents( $partial, $partialOriginal );
+clearstatcache();
+
+check( 'Nach Rücknahme der Änderung wieder gültig', $cache->has( $diffRoot ) === TRUE );
+
+$cache->clear();
+@rmdir( $cacheDir );
+
+####################################################################
+
+printf(
+    "\n\033[1m%d bestanden, %d fehlgeschlagen\033[0m\n",
+    $passed,
+    $failed
+);
+
+if ( $failures !== [] ) {
+
+    echo "\nFehlgeschlagen:\n";
+    foreach ( $failures as $failure ) echo "  - $failure\n";
+
+}
+
+exit( $failed === 0 ? 0 : 1 );

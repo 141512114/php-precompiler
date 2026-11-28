@@ -85,7 +85,6 @@ src/assets/stylesheets/css/*
 
 # Project
 cache/*
-tests/*
 Claude outputs/*
 bench/results
 bench/results-probelauf-container

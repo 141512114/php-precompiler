@@ -1,0 +1,2 @@
+<?php
+include 'strict.php';
