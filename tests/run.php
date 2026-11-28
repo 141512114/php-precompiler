@@ -408,6 +408,49 @@ $cache->clear();
 
 ####################################################################
 
+echo "\n\033[1mPreload – Aufzeichnung\033[0m\n";
+
+$recorder  = dirname( __DIR__ ) . '/bin/preload-recorder.php';
+$recFixDir = __DIR__ . '/fixtures/preload/record';
+$recDir    = sys_get_temp_dir() . '/phppc-record-' . getmypid();
+@mkdir( $recDir );
+
+$recRun = static function ( string $script, bool $withEnv ) use ( $recorder, $recDir ): void {
+    $env = $withEnv ? 'PHPPC_RECORD_DIR=' . escapeshellarg( $recDir ) . ' ' : '';
+    exec( 'env -u PHPPC_RECORD_DIR ' . $env . escapeshellarg( PHP_BINARY ) . ' -d auto_prepend_file=' . escapeshellarg( $recorder ) . ' ' . escapeshellarg( $script ) . ' 2>&1' );
+};
+
+$recLines = static function () use ( $recDir ): array {
+    $lines = [];
+    foreach ( glob( $recDir . '/*.ndjson' ) as $f ) {
+        foreach ( file( $f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ) as $l ) $lines[] = $l;
+    }
+    return $lines;
+};
+
+$recClean = static function () use ( $recDir ): void {
+    foreach ( glob( $recDir . '/*.ndjson' ) as $f ) unlink( $f );
+};
+
+$recRun( $recFixDir . '/page.php', FALSE );
+check( 'Ohne PHPPC_RECORD_DIR keine Datei', glob( $recDir . '/*.ndjson' ) === [] );
+
+$recRun( $recFixDir . '/page.php', TRUE );
+$recEntries = $recLines();
+$recFiles   = $recEntries !== [] ? ( json_decode( $recEntries[ 0 ], TRUE )[ 'files' ] ?? [] ) : [];
+check( 'Sonde schreibt genau eine Zeile', count( $recEntries ) === 1 );
+check( 'Aufzeichnung enthält Seite und Teil', in_array( realpath( $recFixDir . '/page.php' ), $recFiles, TRUE ) && in_array( realpath( $recFixDir . '/part.php' ), $recFiles, TRUE ) );
+check( 'Sonde zeichnet sich nicht selbst auf', !in_array( realpath( $recorder ), $recFiles, TRUE ) );
+
+$recClean();
+$recRun( $recFixDir . '/dies.php', TRUE );
+check( 'Sonde schreibt auch nach exit()', count( $recLines() ) === 1 );
+
+$recClean();
+@rmdir( $recDir );
+
+####################################################################
+
 printf(
     "\n\033[1m%d bestanden, %d fehlgeschlagen\033[0m\n",
     $passed,
