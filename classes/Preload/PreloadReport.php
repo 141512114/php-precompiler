@@ -12,6 +12,7 @@ final class PreloadReport
      * @param array<string, string> $excluded    Datei => Grund (Fatal-Meldung).
      * @param string[]              $missing     Aufgezeichnete, aber nicht mehr vorhandene Dateien.
      * @param array<string, string> $unlinked    Klasse => Grund, aus dem letzten erfolgreichen Probestart.
+     * @param array<string, string> $added       Datei => Klasse, für die sie über den Bootstrap nachgetragen wurde.
      */
     public function __construct(
         private readonly int $recorded,
@@ -21,7 +22,8 @@ final class PreloadReport
         private readonly array $unlinked,
         private readonly int $requests,
         private readonly int $brokenLines,
-        private readonly int $probeRuns
+        private readonly int $probeRuns,
+        private readonly array $added = []
     ) {}
 
     /** Anzahl aufgezeichneter (vorhandener) Dateien. */
@@ -52,6 +54,12 @@ final class PreloadReport
     public function unlinked(): array
     {
         return $this->unlinked;
+    }
+
+    /** @return array<string, string> */
+    public function added(): array
+    {
+        return $this->added;
     }
 
     public function requests(): int
@@ -87,6 +95,7 @@ final class PreloadReport
             'requests'    => $this->requests,
             'brokenLines' => $this->brokenLines,
             'probeRuns'   => $this->probeRuns,
+            'added'       => $this->added,
             'ratio'       => $this->ratio(),
         ];
     }

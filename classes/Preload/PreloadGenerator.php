@@ -21,7 +21,7 @@ final class PreloadGenerator
      * @throws \RuntimeException Keine Dateien, Fatal ohne Schuldigen aus der Liste
      *                           oder zu viele Durchläufe.
      */
-    public function generate( RecordingSet $set, string $target ): PreloadReport
+    public function generate( RecordingSet $set, string $target, ?DependencyLocator $locator = NULL ): PreloadReport
     {
         $files = $set->files();
 
@@ -33,6 +33,8 @@ final class PreloadGenerator
         $excluded = [];
         $maxRuns  = $recorded + 1;
         $runs     = 0;
+        $added    = [];
+        $tried    = [];
 
         while ( $runs < $maxRuns ) {
 
@@ -46,6 +48,22 @@ final class PreloadGenerator
 
             if ( $result->ok() ) {
 
+                $new = $locator === NULL ? [] : $this->locateMissing( $result->unlinked(), $locator, $files, $excluded, $tried );
+
+                if ( $new !== [] ) {
+
+                    foreach ( $new as $file => $class ) {
+
+                        $files[]       = $file;
+                        $added[ $file ] = $class;
+
+                    }
+
+                    $maxRuns += count( $new );
+                    continue;
+
+                }
+
                 return new PreloadReport(
                     $recorded,
                     $files,
@@ -54,7 +72,8 @@ final class PreloadGenerator
                     $result->unlinked(),
                     $set->requestCount(),
                     $set->brokenLines(),
-                    $runs
+                    $runs,
+                    array_intersect_key( $added, array_flip( $files ) )
                 );
 
             }
@@ -78,6 +97,50 @@ final class PreloadGenerator
         }
 
         throw new \RuntimeException( "Preload-Start nach $runs Durchläufen nicht sauber (Preload-Datei: $target)." );
+    }
+
+    /**
+     * Sucht für unbekannte Eltern, Interfaces und Traits die Datei über den Locator.
+     *
+     * Dateien, die schon in der Liste stehen oder ausgeschlossen wurden, und Klassen,
+     * die schon gesucht wurden, kommen nicht noch einmal dazu (keine Schleifen).
+     *
+     * @param array<string, string> $unlinked Klasse => Grund
+     * @param string[]              $files
+     * @param array<string, string> $excluded
+     * @param array<string, bool>   $tried
+     * @return array<string, string> Datei => gesuchte Klasse
+     */
+    private function locateMissing( array $unlinked, DependencyLocator $locator, array $files, array $excluded, array &$tried ): array
+    {
+        $known = array_flip( array_map( static fn ( string $f ): string => realpath( $f ) ?: $f, $files ) );
+        $new   = [];
+
+        foreach ( $unlinked as $reason ) {
+
+            if ( !preg_match( '/^Unknown (?:parent|interface|trait) (\S+)$/', $reason, $m ) ) {
+                continue;
+            }
+
+            $class = ltrim( $m[ 1 ], '\\' );
+
+            if ( isset( $tried[ $class ] ) ) {
+                continue;
+            }
+
+            $tried[ $class ] = TRUE;
+            $file            = $locator->locate( $class );
+
+            if ( $file === NULL || isset( $known[ $file ] ) || isset( $excluded[ $file ] ) ) {
+                continue;
+            }
+
+            $known[ $file ] = TRUE;
+            $new[ $file ]   = $class;
+
+        }
+
+        return $new;
     }
 
     /**

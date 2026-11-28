@@ -598,6 +598,35 @@ try {
 } catch ( \RuntimeException ) { $genEmpty = TRUE; }
 check( 'Leere Dateiliste wirft statt leeres Preload zu schreiben', $genEmpty && !file_exists( $genEmptyDir . '/preload.php' ) );
 
+echo "\n\033[1mPreload – Abhängigkeiten über Bootstrap\033[0m\n";
+
+$alDir     = $pf . '/autoload';
+$alBase    = realpath( $alDir . '/Base.php' );
+$locator   = new \General\Preload\DependencyLocator( $alDir . '/bootstrap.php' );
+check( 'Fehlende Elternklasse über Bootstrap gefunden', $locator->locate( 'PhppcAutoBase' ) === $alBase );
+check( 'Unbekannte Klasse liefert NULL', $locator->locate( 'Nope' ) === NULL );
+check( 'Ausgabe des Bootstraps stört das Ergebnis nicht', $locator->locate( 'PhppcAutoBase' ) === $alBase );
+check( 'Klassenname wird nicht in Code eingesetzt', $locator->locate( "X'; echo 1; //" ) === NULL );
+
+$alRec = $genDir . '/autoload';
+mkdir( $alRec );
+file_put_contents( $alRec . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $alDir . '/Child.php' ] ] ) . "\n" );
+$alSet = fn () => \General\Preload\RecordingSet::fromDirectory( $alRec, $genDir . '/recorder.php' );
+
+$without = $generator->generate( $alSet(), $alRec . '/preload.php' );
+check( 'Ohne Locator bleibt die Klasse unlinked', $without->added() === [] && isset( $without->unlinked()['PhppcAutoChild'] ) );
+
+$with = $generator->generate( $alSet(), $alRec . '/preload.php', $locator );
+check( 'Abhängigkeit nachgetragen', ( $with->added()[ $alBase ] ?? NULL ) === 'PhppcAutoBase' );
+check( 'Danach keine Unlinked-Klasse', $with->unlinked() === [] );
+check( 'Nachgetragene Datei ist vorgeladen', in_array( $alBase, array_map( 'realpath', $with->preloaded() ), TRUE ) && $with->probeRuns() === 2 );
+check( 'added in toArray', ( $with->toArray()['added'] ?? NULL ) === $with->added() );
+
+// Ist die gefundene Datei schon in der Liste, wird nichts nachgetragen und nicht geschleift.
+file_put_contents( $alRec . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $alDir . '/Child.php', $alBase ] ] ) . "\n" );
+$both = $generator->generate( $alSet(), $alRec . '/preload.php', $locator );
+check( 'Schon vorhandene Datei wird nicht erneut ergänzt', $both->added() === [] && $both->probeRuns() === 1 );
+
 exec( 'rm -rf ' . escapeshellarg( $genDir ) );
 
 ####################################################################
