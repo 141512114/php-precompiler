@@ -1,0 +1,2 @@
+{"uri":"/","method":"GET","status":200,"files":["@FIXTURES@/files/y.php","@FIXTURES@/files/x.php","@FIXTURES@/files/recorder.php"]}
+{"uri":"/b","method":"GET","status":200,"files":["@FIXTURES@/files/z.php","@FIXTURES@/files/y.php","@FIXTURES@/files/gone.php"]}

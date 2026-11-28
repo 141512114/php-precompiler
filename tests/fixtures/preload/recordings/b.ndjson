@@ -1,0 +1,2 @@
+{"uri":"/c","method":"POST","status":302,"files":["@FIXTURES@/files/x.php","@FIXTURES@/files/z.php"]}
+{"uri":"/d","method":"GET","stat

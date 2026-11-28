@@ -451,6 +451,39 @@ $recClean();
 
 ####################################################################
 
+echo "\n\033[1mPreload – Aufzeichnungen einlesen\033[0m\n";
+
+// Platzhalter @FIXTURES@ wird zur Laufzeit ersetzt, damit keine absoluten Pfade im Repo stehen.
+$setFixDir = realpath( __DIR__ . '/fixtures/preload/recordings' );
+$setTmp    = sys_get_temp_dir() . '/recset-' . getmypid();
+@mkdir( $setTmp );
+foreach ( [ 'a.ndjson', 'b.ndjson' ] as $setName ) {
+    file_put_contents( $setTmp . '/' . $setName, str_replace( '@FIXTURES@', $setFixDir, file_get_contents( $setFixDir . '/' . $setName ) ) );
+}
+
+$setRecorder = $setFixDir . '/files/recorder.php';
+$set         = \General\Preload\RecordingSet::fromDirectory( $setTmp, $setRecorder );
+check( 'Drei gültige Requests gezählt', $set->requestCount() === 3 );
+check( 'Abgeschnittene Zeile gezählt, nicht gelesen', $set->brokenLines() === 1 );
+check( 'Vereinigung ohne Duplikate und sortiert', $set->files() === [ $setFixDir . '/files/x.php', $setFixDir . '/files/y.php', $setFixDir . '/files/z.php' ] );
+check( 'Fehlende Datei aussortiert und gemeldet', $set->missing() === [ $setFixDir . '/files/gone.php' ] );
+
+$setEmpty = $setTmp . '/leer';
+mkdir( $setEmpty );
+$setThrows = FALSE;
+try { \General\Preload\RecordingSet::fromDirectory( $setEmpty, $setRecorder ); } catch ( \RuntimeException ) { $setThrows = TRUE; }
+check( 'Leeres Verzeichnis wirft', $setThrows );
+
+$setThrows = FALSE;
+try { \General\Preload\RecordingSet::fromDirectory( $setTmp . '/gibtsnicht', $setRecorder ); } catch ( \RuntimeException ) { $setThrows = TRUE; }
+check( 'Fehlendes Verzeichnis wirft', $setThrows );
+
+array_map( 'unlink', glob( $setTmp . '/*.ndjson' ) );
+@rmdir( $setEmpty );
+@rmdir( $setTmp );
+
+####################################################################
+
 printf(
     "\n\033[1m%d bestanden, %d fehlgeschlagen\033[0m\n",
     $passed,
