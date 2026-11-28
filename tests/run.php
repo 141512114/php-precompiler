@@ -620,6 +620,7 @@ $with = $generator->generate( $alSet(), $alRec . '/preload.php', $locator );
 check( 'Abhängigkeit nachgetragen', ( $with->added()[ $alBase ] ?? NULL ) === 'PhppcAutoBase' );
 check( 'Danach keine Unlinked-Klasse', $with->unlinked() === [] );
 check( 'Nachgetragene Datei ist vorgeladen', in_array( $alBase, array_map( 'realpath', $with->preloaded() ), TRUE ) && $with->probeRuns() === 2 );
+check( 'Quote zählt nur aufgezeichnete Dateien', $with->ratio() <= 1.0 && abs( $with->ratio() - 1.0 ) < 1e-9 && count( $with->preloaded() ) === 2 );
 check( 'added in toArray', ( $with->toArray()['added'] ?? NULL ) === $with->added() );
 
 // Ist die gefundene Datei schon in der Liste, wird nichts nachgetragen und nicht geschleift.

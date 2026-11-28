@@ -13,6 +13,7 @@ final class PreloadReport
      * @param string[]              $missing     Aufgezeichnete, aber nicht mehr vorhandene Dateien.
      * @param array<string, string> $unlinked    Klasse => Grund, aus dem letzten erfolgreichen Probestart.
      * @param array<string, string> $added       Datei => Klasse, für die sie über den Bootstrap nachgetragen wurde.
+     * @param string[]              $recordedFiles Aufgezeichnete Dateien, Grundlage der Quote.
      */
     public function __construct(
         private readonly int $recorded,
@@ -23,7 +24,8 @@ final class PreloadReport
         private readonly int $requests,
         private readonly int $brokenLines,
         private readonly int $probeRuns,
-        private readonly array $added = []
+        private readonly array $added = [],
+        private readonly array $recordedFiles = []
     ) {}
 
     /** Anzahl aufgezeichneter (vorhandener) Dateien. */
@@ -77,10 +79,10 @@ final class PreloadReport
         return $this->probeRuns;
     }
 
-    /** Anteil der vorgeladenen an den aufgezeichneten Dateien, 0.0 ohne Aufzeichnung. */
+    /** Anteil der aufgezeichneten Dateien, die vorgeladen werden (nachgetragene zählen nicht), 0.0 ohne Aufzeichnung. */
     public function ratio(): float
     {
-        return $this->recorded === 0 ? 0.0 : count( $this->preloaded ) / $this->recorded;
+        return $this->recorded === 0 ? 0.0 : count( array_intersect( $this->preloaded, $this->recordedFiles ) ) / $this->recorded;
     }
 
     /** @return array<string, mixed> Alle Felder für JSON. */

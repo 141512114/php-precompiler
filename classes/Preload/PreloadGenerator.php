@@ -30,6 +30,7 @@ final class PreloadGenerator
         }
 
         $recorded = count( $files );
+        $recordedFiles = $files;
         $excluded = [];
         $maxRuns  = $recorded + 1;
         $runs     = 0;
@@ -73,7 +74,8 @@ final class PreloadGenerator
                     $set->requestCount(),
                     $set->brokenLines(),
                     $runs,
-                    array_intersect_key( $added, array_flip( $files ) )
+                    array_intersect_key( $added, array_flip( $files ) ),
+                    $recordedFiles
                 );
 
             }
