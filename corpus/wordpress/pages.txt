@@ -1,0 +1,13 @@
+/
+/blog/
+/kaffee-richtig-zubereiten/
+/ueber-uns/
+/category/technik/
+/?s=kaffee
+/diese-seite-gibt-es-nicht/
+/shop/
+/product-category/hoodies/
+/product/beanie/
+/product/hoodie/
+/cart/
+/kontakt/

@@ -1,0 +1,2 @@
+{"uri":"/","method":"GET","status":200,"files":["@FIXTURES@/redeclare/a.php","@FIXTURES@/redeclare/b.php","@FIXTURES@/linkOrder/child.php","@FIXTURES@/linkOrder/parent.php"]}
+{"uri":"/x","method":"GET","status":200,"files":["@FIXTURES@/orphan/orphan.php","@FIXTURES@/pluggable/pluggable.php"]}

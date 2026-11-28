@@ -408,6 +408,285 @@ $cache->clear();
 
 ####################################################################
 
+echo "\n\033[1mPreload – Aufzeichnung\033[0m\n";
+
+$recorder  = dirname( __DIR__ ) . '/bin/preload-recorder.php';
+$recFixDir = __DIR__ . '/fixtures/preload/record';
+$recDir    = sys_get_temp_dir() . '/phppc-record-' . getmypid();
+@mkdir( $recDir );
+
+$recRun = static function ( string $script, bool $withEnv ) use ( $recorder, $recDir ): void {
+    $env = $withEnv ? 'PHPPC_RECORD_DIR=' . escapeshellarg( $recDir ) . ' ' : '';
+    exec( 'env -u PHPPC_RECORD_DIR ' . $env . escapeshellarg( PHP_BINARY ) . ' -d auto_prepend_file=' . escapeshellarg( $recorder ) . ' ' . escapeshellarg( $script ) . ' 2>&1' );
+};
+
+$recLines = static function () use ( $recDir ): array {
+    $lines = [];
+    foreach ( glob( $recDir . '/*.ndjson' ) as $f ) {
+        foreach ( file( $f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ) as $l ) $lines[] = $l;
+    }
+    return $lines;
+};
+
+$recClean = static function () use ( $recDir ): void {
+    foreach ( glob( $recDir . '/*.ndjson' ) as $f ) unlink( $f );
+};
+
+$recRun( $recFixDir . '/page.php', FALSE );
+check( 'Ohne PHPPC_RECORD_DIR keine Datei', glob( $recDir . '/*.ndjson' ) === [] );
+
+$recRun( $recFixDir . '/page.php', TRUE );
+$recEntries = $recLines();
+$recFiles   = $recEntries !== [] ? ( json_decode( $recEntries[ 0 ], TRUE )[ 'files' ] ?? [] ) : [];
+check( 'Sonde schreibt genau eine Zeile', count( $recEntries ) === 1 );
+check( 'Aufzeichnung enthält Seite und Teil', in_array( realpath( $recFixDir . '/page.php' ), $recFiles, TRUE ) && in_array( realpath( $recFixDir . '/part.php' ), $recFiles, TRUE ) );
+check( 'Sonde zeichnet sich nicht selbst auf', !in_array( realpath( $recorder ), $recFiles, TRUE ) );
+
+$recClean();
+$recRun( $recFixDir . '/dies.php', TRUE );
+check( 'Sonde schreibt auch nach exit()', count( $recLines() ) === 1 );
+
+$recClean();
+@rmdir( $recDir );
+
+####################################################################
+
+echo "\n\033[1mPreload – Aufzeichnungen einlesen\033[0m\n";
+
+// Platzhalter @FIXTURES@ wird zur Laufzeit ersetzt, damit keine absoluten Pfade im Repo stehen.
+$setFixDir = realpath( __DIR__ . '/fixtures/preload/recordings' );
+$setTmp    = sys_get_temp_dir() . '/recset-' . getmypid();
+@mkdir( $setTmp );
+foreach ( [ 'a.ndjson', 'b.ndjson' ] as $setName ) {
+    file_put_contents( $setTmp . '/' . $setName, str_replace( '@FIXTURES@', $setFixDir, file_get_contents( $setFixDir . '/' . $setName ) ) );
+}
+
+$setRecorder = $setFixDir . '/files/recorder.php';
+$set         = \General\Preload\RecordingSet::fromDirectory( $setTmp, $setRecorder );
+check( 'Drei gültige Requests gezählt', $set->requestCount() === 3 );
+check( 'Abgeschnittene Zeile gezählt, nicht gelesen', $set->brokenLines() === 1 );
+check( 'Vereinigung ohne Duplikate und sortiert', $set->files() === [ $setFixDir . '/files/x.php', $setFixDir . '/files/y.php', $setFixDir . '/files/z.php' ] );
+check( 'Fehlende Datei aussortiert und gemeldet', $set->missing() === [ $setFixDir . '/files/gone.php' ] );
+
+$setEmpty = $setTmp . '/leer';
+mkdir( $setEmpty );
+$setThrows = FALSE;
+try { \General\Preload\RecordingSet::fromDirectory( $setEmpty, $setRecorder ); } catch ( \RuntimeException ) { $setThrows = TRUE; }
+check( 'Leeres Verzeichnis wirft', $setThrows );
+
+$setThrows = FALSE;
+try { \General\Preload\RecordingSet::fromDirectory( $setTmp . '/gibtsnicht', $setRecorder ); } catch ( \RuntimeException ) { $setThrows = TRUE; }
+check( 'Fehlendes Verzeichnis wirft', $setThrows );
+
+// Sonderzeichen im Verzeichnisnamen (glob() würde sie als Muster lesen)
+$setOdd = $setTmp . '/odd[1]*dir';
+mkdir( $setOdd );
+copy( $setTmp . '/a.ndjson', $setOdd . '/a.ndjson' );
+$setOddSet = \General\Preload\RecordingSet::fromDirectory( $setOdd, $setRecorder );
+check( 'Verzeichnis mit [ ] * im Namen wird gelesen', $setOddSet->requestCount() >= 1 );
+unlink( $setOdd . '/a.ndjson' );
+rmdir( $setOdd );
+
+array_map( 'unlink', glob( $setTmp . '/*.ndjson' ) );
+@rmdir( $setEmpty );
+@rmdir( $setTmp );
+
+####################################################################
+
+echo "\n\033[1mPreload – Datei schreiben\033[0m\n";
+
+$writer = new \General\Preload\PreloadWriter();
+$src    = $writer->render( [ '/tmp/x.php', "/tmp/a b/it's.php", '/tmp/y.php' ] );
+
+check( 'Erzeugte Preload-Datei ist gültiges PHP', CompileResult::parses( $src ) );
+check( 'Pfad mit Leerzeichen und Apostroph korrekt gequotet', str_contains( $src, var_export( "/tmp/a b/it's.php", TRUE ) ) );
+check( 'Reihenfolge bleibt erhalten', strpos( $src, 'x.php' ) < strpos( $src, 'y.php' ) );
+check( 'Leere Liste ergibt gültige, wirkungslose Datei', CompileResult::parses( $writer->render( [] ) ) );
+
+$wDir    = sys_get_temp_dir() . '/phppc-writer-' . getmypid();
+mkdir( $wDir );
+$wTarget = $wDir . '/preload.php';
+$writer->write( [ '/tmp/x.php' ], $wTarget );
+check( 'write() schreibt die gerenderte Datei', @file_get_contents( $wTarget ) === $writer->render( [ '/tmp/x.php' ] ) );
+check( 'write() hinterlässt keine Temp-Datei', glob( $wDir . '/*.tmp*' ) === [] );
+
+$wThrows = FALSE;
+try { @$writer->write( [], $wDir . '/gibtsnicht/preload.php' ); } catch ( \RuntimeException ) { $wThrows = TRUE; }
+check( 'write() wirft bei nicht schreibbarem Ziel', $wThrows );
+
+@unlink( $wTarget );
+@rmdir( $wDir );
+
+echo "\n\033[1mPreload – Probestart\033[0m\n";
+
+$probeDir = sys_get_temp_dir() . '/phppc-probe-' . getmypid();
+mkdir( $probeDir );
+$probe    = new \General\Preload\PreloadProbe();
+$probeRun = function ( array $files ) use ( $writer, $probe, $probeDir ) {
+    $target = $probeDir . '/preload-' . count( glob( $probeDir . '/preload-*' ) ) . '.php';
+    $writer->write( $files, $target );
+    return $probe->run( $target );
+};
+$pf = $fixtures . '/preload';
+
+$r = $probeRun( [ $pf . '/redeclare/a.php', $pf . '/redeclare/b.php' ] );
+check( 'Redeclare scheitert', !$r->ok() );
+check( 'Schuldige Datei ist die zweite', $r->culprit() !== NULL && realpath( $r->culprit() ) === realpath( $pf . '/redeclare/b.php' ), (string) $r->culprit() );
+
+$r = $probeRun( [ $pf . '/linkOrder/child.php', $pf . '/linkOrder/parent.php' ] );
+check( 'Reihenfolge Kind vor Eltern startet sauber', $r->ok() && $r->unlinked() === [], $r->output() );
+
+$r = $probeRun( [ $pf . '/orphan/orphan.php' ] );
+check( 'Fehlende Elternklasse ist nur Warnung', $r->ok(), $r->output() );
+check( 'Unlinked-Klasse mit Grund gemeldet', $r->unlinked() === [ 'PhppcOrphan' => 'Unknown parent PhppcMissing' ], $r->output() );
+
+$r = $probeRun( [ $pf . '/pluggable/pluggable.php' ] );
+check( 'Bedingte Funktion startet sauber', $r->ok(), $r->output() );
+
+file_put_contents( $probeDir . '/kaputt.php', "<?php\nfunction (\n" );
+$r = $probeRun( [ $probeDir . '/kaputt.php' ] );
+check( 'Fataler Fehler ohne Redeclare hat keinen Schuldigen', !$r->ok() && $r->culprit() === NULL, $r->output() );
+
+// Preload nicht aktiv (OPcache aus): darf nicht als Erfolg zählen
+$r = ( new \General\Preload\PreloadProbe( PHP_BINARY, [ 'opcache.enable' => '0', 'opcache.enable_cli' => '0' ] ) )->run( $pf . '/pluggable/pluggable.php' );
+check( 'Preload nicht aktiv ist kein Erfolg', !$r->ok() && $r->culprit() === NULL && str_contains( (string) $r->fatalMessage(), 'nicht aktiv' ), (string) $r->fatalMessage() . ' | ' . $r->output() );
+
+// Zeitüberschreitung
+file_put_contents( $probeDir . '/langsam.php', "<?php\nsleep( 30 );\n" );
+$t = microtime( TRUE );
+$r = ( new \General\Preload\PreloadProbe( PHP_BINARY, [], 1 ) )->run( $probeDir . '/langsam.php' );
+check( 'Probe bricht nach der Frist ab', !$r->ok() && $r->culprit() === NULL && str_contains( (string) $r->fatalMessage(), 'Zeitüberschreitung' ) && microtime( TRUE ) - $t < 10, (string) $r->fatalMessage() );
+
+file_put_contents( $probeDir . '/slow-bootstrap.php', "<?php\nsleep( 30 );\n" );
+$t = microtime( TRUE );
+$slowLoc = new \General\Preload\DependencyLocator( $probeDir . '/slow-bootstrap.php', PHP_BINARY, 1 );
+check( 'Locator bricht nach der Frist ab und liefert NULL', $slowLoc->locate( 'Egal' ) === NULL && microtime( TRUE ) - $t < 10 );
+
+array_map( 'unlink', glob( $probeDir . '/*' ) );
+@rmdir( $probeDir );
+
+####################################################################
+
+echo "\n\033[1mPreload – Generator\033[0m\n";
+
+// Platzhalter @FIXTURES@ wird zur Laufzeit ersetzt (siehe oben).
+$genDir  = realpath( sys_get_temp_dir() ) . '/phppc-gen-' . getmypid();
+mkdir( $genDir );
+file_put_contents( $genDir . '/all.ndjson', str_replace( '@FIXTURES@', $pf, file_get_contents( $pf . '/generator/all.ndjson' ) ) );
+
+file_put_contents( $genDir . '/recorder.php', "<?php\n" );
+$genSet    = \General\Preload\RecordingSet::fromDirectory( $genDir, $genDir . '/recorder.php' );
+$generator = new \General\Preload\PreloadGenerator( $writer, $probe );
+$genTarget = $genDir . '/preload.php';
+$report    = $generator->generate( $genSet, $genTarget );
+
+check( 'Generator endet mit sauberem Start', $probe->run( $genTarget )->ok() );
+check( 'Genau die zweite Redeclare-Datei ausgeschlossen', array_keys( $report->excluded() ) === [ realpath( $pf . '/redeclare/b.php' ) ] );
+check( 'Ausschlussgrund ist die Fatal-Meldung', str_contains( (string) ( $report->excluded()[ realpath( $pf . '/redeclare/b.php' ) ] ?? '' ), 'Cannot redeclare' ) );
+check( 'Alles andere bleibt vorgeladen', count( $report->preloaded() ) === 5 );
+check( 'Ausgeschlossene Datei nicht in der Preload-Datei', !str_contains( (string) file_get_contents( $genTarget ), 'b.php' ) );
+check( 'Unlinked-Klasse im Bericht', isset( $report->unlinked()['PhppcOrphan'] ) );
+check( 'Quote stimmt', abs( $report->ratio() - 5 / 6 ) < 1e-9 );
+check( 'Zähler im Bericht', $report->recorded() === 6 && $report->requests() === 2 && $report->probeRuns() === 2 && $report->missing() === [] && $report->brokenLines() === 0 );
+check( 'toArray enthält Quote und Felder', ( $report->toArray()['ratio'] ?? NULL ) === $report->ratio() && isset( $report->toArray()['excluded'], $report->toArray()['preloaded'] ) );
+
+// Fataler Fehler ohne Schuldigen in der Liste: Abbruch statt Raten.
+$genBad = $genDir . '/bad';
+mkdir( $genBad );
+file_put_contents( $genBad . '/kaputt.php', "<?php\nfunction (\n" );
+file_put_contents( $genBad . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $genBad . '/kaputt.php' ] ] ) . "\n" );
+$genThrows = FALSE;
+$genMsg    = '';
+try {
+    $generator->generate( \General\Preload\RecordingSet::fromDirectory( $genBad, $genDir . '/recorder.php' ), $genBad . '/preload.php' );
+} catch ( \RuntimeException $e ) {
+    $genThrows = TRUE;
+    $genMsg    = $e->getMessage();
+}
+check( 'Unbekannter Fatal bricht ab statt zu raten', $genThrows );
+check( 'Meldung nennt die Preload-Datei', str_contains( $genMsg, $genBad . '/preload.php' ), $genMsg );
+
+// Nur eine ausgeschlossene Datei übrig: Liste wird leer, kein leeres Preload.
+$genOnly = $genDir . '/only';
+mkdir( $genOnly );
+file_put_contents( $genOnly . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $pf . '/redeclare/a.php' ] ] ) . "\n" );
+$genEmpty = FALSE;
+$genEmptySet = \General\Preload\RecordingSet::fromDirectory( $genOnly, $genDir . '/recorder.php' );
+check( 'Einzelne Datei startet sauber', $generator->generate( $genEmptySet, $genOnly . '/preload.php' )->ratio() === 1.0 );
+
+$genEmptyDir = $genDir . '/empty';
+mkdir( $genEmptyDir );
+file_put_contents( $genEmptyDir . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $genDir . '/recorder.php' ] ] ) . "\n" );
+try {
+    $generator->generate( \General\Preload\RecordingSet::fromDirectory( $genEmptyDir, $genDir . '/recorder.php' ), $genEmptyDir . '/preload.php' );
+} catch ( \RuntimeException ) { $genEmpty = TRUE; }
+check( 'Leere Dateiliste wirft statt leeres Preload zu schreiben', $genEmpty && !file_exists( $genEmptyDir . '/preload.php' ) );
+
+echo "\n\033[1mPreload – Abhängigkeiten über Bootstrap\033[0m\n";
+
+$alDir     = $pf . '/autoload';
+$alBase    = realpath( $alDir . '/Base.php' );
+$locator   = new \General\Preload\DependencyLocator( $alDir . '/bootstrap.php' );
+check( 'Fehlende Elternklasse über Bootstrap gefunden', $locator->locate( 'PhppcAutoBase' ) === $alBase );
+check( 'Unbekannte Klasse liefert NULL', $locator->locate( 'Nope' ) === NULL );
+check( 'Ausgabe des Bootstraps stört das Ergebnis nicht', $locator->locate( 'PhppcAutoBase' ) === $alBase );
+check( 'Klassenname wird nicht in Code eingesetzt', $locator->locate( "X'; echo 1; //" ) === NULL );
+
+$alRec = $genDir . '/autoload';
+mkdir( $alRec );
+file_put_contents( $alRec . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $alDir . '/Child.php' ] ] ) . "\n" );
+$alSet = fn () => \General\Preload\RecordingSet::fromDirectory( $alRec, $genDir . '/recorder.php' );
+
+$without = $generator->generate( $alSet(), $alRec . '/preload.php' );
+check( 'Ohne Locator bleibt die Klasse unlinked', $without->added() === [] && isset( $without->unlinked()['PhppcAutoChild'] ) );
+
+$with = $generator->generate( $alSet(), $alRec . '/preload.php', $locator );
+check( 'Abhängigkeit nachgetragen', ( $with->added()[ $alBase ] ?? NULL ) === 'PhppcAutoBase' );
+check( 'Danach keine Unlinked-Klasse', $with->unlinked() === [] );
+check( 'Nachgetragene Datei ist vorgeladen', in_array( $alBase, array_map( 'realpath', $with->preloaded() ), TRUE ) && $with->probeRuns() === 2 );
+check( 'Quote zählt nur aufgezeichnete Dateien', $with->ratio() <= 1.0 && abs( $with->ratio() - 1.0 ) < 1e-9 && count( $with->preloaded() ) === 2 );
+check( 'added in toArray', ( $with->toArray()['added'] ?? NULL ) === $with->added() );
+
+// Ist die gefundene Datei schon in der Liste, wird nichts nachgetragen und nicht geschleift.
+file_put_contents( $alRec . '/r.ndjson', json_encode( [ 'uri' => '/', 'method' => 'GET', 'status' => 200, 'files' => [ $alDir . '/Child.php', $alBase ] ] ) . "\n" );
+$both = $generator->generate( $alSet(), $alRec . '/preload.php', $locator );
+check( 'Schon vorhandene Datei wird nicht erneut ergänzt', $both->added() === [] && $both->probeRuns() === 1 );
+
+exec( 'rm -rf ' . escapeshellarg( $genDir ) );
+
+####################################################################
+
+echo "\n\033[1mPreload – CLI\033[0m\n";
+
+$cliDir = realpath( sys_get_temp_dir() ) . '/phppc-cli-' . getmypid();
+mkdir( $cliDir . '/rec', 0777, TRUE );
+mkdir( $cliDir . '/leer' );
+file_put_contents( $cliDir . '/rec/all.ndjson', str_replace( '@FIXTURES@', $pf, file_get_contents( $pf . '/generator/all.ndjson' ) ) );
+
+$cliTarget = $cliDir . '/preload.php';
+$cliReport = $cliDir . '/report.json';
+$root      = dirname( __DIR__ );
+$cliPhppc  = escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $root . '/bin/phppc' );
+
+exec( $cliPhppc . ' preload ' . escapeshellarg( $cliDir . '/rec' ) . ' ' . escapeshellarg( $cliTarget ) . ' --report=' . escapeshellarg( $cliReport ) . ' 2>&1', $cliOut, $cliExit );
+check( 'CLI erzeugt Preload und Bericht', $cliExit === 0 && is_file( $cliTarget ) && is_array( json_decode( (string) @file_get_contents( $cliReport ), TRUE ) ), implode( "\n", $cliOut ) );
+
+exec( $cliPhppc . ' preload ' . escapeshellarg( $cliDir . '/leer' ) . ' ' . escapeshellarg( $cliDir . '/x.php' ) . ' 2>&1', $o, $exitEmpty );
+check( 'CLI meldet leeres Verzeichnis mit Exit 1', $exitEmpty === 1 );
+
+exec( $cliPhppc . ' preload ' . escapeshellarg( $cliDir . '/rec' ) . ' ' . escapeshellarg( $cliDir . '/y.php' ) . ' --unbekannt 2>&1', $o, $exitOpt );
+check( 'CLI lehnt unbekannte Option ab', $exitOpt === 1 && !is_file( $cliDir . '/y.php' ) );
+
+exec( $cliPhppc . ' preload 2>&1', $o, $exitArgs );
+check( 'CLI ohne Argumente: Exit 1', $exitArgs === 1 );
+
+exec( $cliPhppc . ' analyze ' . escapeshellarg( $root . '/tests/fixtures/safe/root.php' ) . ' 2>&1', $o, $exitAnalyze );
+check( 'analyze funktioniert weiterhin', $exitAnalyze === 0 );
+
+exec( 'rm -rf ' . escapeshellarg( $cliDir ) );
+
+####################################################################
+
 printf(
     "\n\033[1m%d bestanden, %d fehlgeschlagen\033[0m\n",
     $passed,

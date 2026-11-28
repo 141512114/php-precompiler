@@ -1,0 +1,52 @@
+[
+	{
+		"name": "quantity-id",
+		"pattern": "/quantity_[0-9a-f]{13}/",
+		"replacement": "quantity_UNIQID",
+		"reason": "WooCommerce erzeugt die Eingabe-ID mit uniqid(); ändert sich bei jedem Abruf."
+	},
+	{
+		"name": "wpnonce-remove-item",
+		"pattern": "/_wpnonce=[0-9a-f]{10}/",
+		"replacement": "_wpnonce=NONCE",
+		"reason": "WordPress-Nonce im Entfernen-Link des Warenkorbs; zeitabhängig und sitzungsgebunden."
+	},
+	{
+		"name": "store-api-nonce-timestamp",
+		"pattern": "/%22Nonce-Timestamp%22%3A\\d+/",
+		"replacement": "%22Nonce-Timestamp%22%3ATS",
+		"reason": "Zeitstempel der Store-API-Nonce (URL-kodiert in Inline-Daten)."
+	},
+	{
+		"name": "store-api-nonce-timestamp-js",
+		"pattern": "/wcStoreApiNonceTimestamp: '\\d+'/",
+		"replacement": "wcStoreApiNonceTimestamp: 'TS'",
+		"reason": "Zeitstempel der Store-API-Nonce im Inline-Skript."
+	},
+	{
+		"name": "store-api-cart-token",
+		"pattern": "/%22Cart-Token%22%3A%22[A-Za-z0-9._%-]+?%22%2C/",
+		"replacement": "%22Cart-Token%22%3A%22TOKEN%22%2C",
+		"reason": "Cart-Token der Store-API ist ein JWT mit Ablaufzeit."
+	},
+	{
+		"name": "related-products-random",
+		"type": "product-items",
+		"keep": "count",
+		"pattern": "#<section class=\"related products\">.*?</section>#s",
+		"reason": "WooCommerce wählt verwandte bzw. beliebte Produkte zufällig aus. Nur die Produkteinträge werden durch einen Platzhalter ersetzt; Abschnittsrahmen, Überschrift und Anzahl der Einträge bleiben im Vergleich."
+	},
+	{
+		"name": "popular-products-random",
+		"type": "product-items",
+		"keep": "count",
+		"pattern": "#<section aria-label=\"Popular Products\">.*?</section>#s",
+		"reason": "WooCommerce wählt verwandte bzw. beliebte Produkte zufällig aus. Nur die Produkteinträge werden durch einen Platzhalter ersetzt; Abschnittsrahmen, Überschrift und Anzahl der Einträge bleiben im Vergleich."
+	},
+	{
+		"name": "cf7-posted-data-hash",
+		"pattern": "/\"posted_data_hash\":\"[0-9a-f]{32}\"/",
+		"replacement": "\"posted_data_hash\":\"HASH\"",
+		"reason": "CF7 hängt einen Hash über Formulardaten inkl. Zeitstempel an die Antwort."
+	}
+]

@@ -1,0 +1,40 @@
+[
+	{
+		"name": "warenkorb",
+		"steps": [
+			{
+				"method": "POST",
+				"path": "/?wc-ajax=add_to_cart",
+				"form": {
+					"product_id": "15",
+					"quantity": "1"
+				}
+			},
+			{
+				"method": "GET",
+				"path": "/cart/"
+			}
+		]
+	},
+	{
+		"name": "kontakt",
+		"steps": [
+			{
+				"method": "GET",
+				"path": "/kontakt/"
+			},
+			{
+				"method": "POST",
+				"path": "/wp-json/contact-form-7/v1/contact-forms/10/feedback",
+				"encoding": "multipart",
+				"form": {
+					"your-name": "Erika Mustermann",
+					"your-email": "erika@example.test",
+					"your-subject": "Testanfrage",
+					"your-message": "Dies ist eine feste Testnachricht."
+				},
+				"form_from_previous": true
+			}
+		]
+	}
+]

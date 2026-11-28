@@ -88,3 +88,8 @@ cache/*
 Claude outputs/*
 bench/results
 bench/results-probelauf-container
+
+# WordPress-Korpus
+corpus/wordpress/site/
+corpus/wordpress/build/
+corpus/wordpress/corpus.env
