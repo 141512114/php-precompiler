@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Messreihe ueber die vier Varianten aus docs/CONCEPT.md Abschnitt 5.
+# Messreihe ueber die vier Varianten aus dem Konzept vom 25.08.2026, Abschnitt 5.
 #
 #   1  OPcache aus                          Quellkorpus
 #   2  OPcache an                           Quellkorpus   <- faire Baseline

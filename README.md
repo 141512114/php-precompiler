@@ -6,9 +6,9 @@ Im Laufe der Zeit kann sich das Projekt weiterentwickeln, je nachdem, welche Erk
 
 ## Stand
 
-Das Konzept ist in [`docs/CONCEPT.md`](docs/CONCEPT.md) festgehalten — inklusive der
-Begründung, warum reines Zusammenführen von Dateien in einer Welt mit OPcache kaum
-etwas bringt, und wo der Hebel stattdessen liegt.
+Das Konzept vom 25.08.2026 ist in den Projektnotizen außerhalb des Repos
+festgehalten — inklusive der Begründung, warum reines Zusammenführen von Dateien
+in einer Welt mit OPcache kaum etwas bringt, und wo der Hebel stattdessen liegt.
 
 Die Analyse arbeitet über den PHP-Tokenizer statt über reguläre Ausdrücke und kommt
 ohne externe Abhängigkeiten aus. Eingebettet wird nur, was nachweislich

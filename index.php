@@ -180,7 +180,7 @@ $currentPath = $currentFile->getPath();
 
                             // Inhalt anzeigen. Ein eval() wäre inzwischen möglich, weil das
                             // Ergebnis syntaktisch geprüft ist — es gehört aber ohnehin nicht
-                            // in den Request-Pfad, siehe docs/CONCEPT.md Abschnitt 6.
+                            // in den Request-Pfad, siehe Konzept vom 25.08.2026, Abschnitt 6.
                             if ( $content !== FALSE ) {
                                 echo highlight_string( $content, TRUE );
                             }
