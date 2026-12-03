@@ -27,7 +27,7 @@ use PhpToken;
  * andernfalls würde ein __LINE__ weiter unten in der Datei falsch aufgelöst.
  *
  * Preis der Auflösung: Das Ergebnis enthält absolute Pfade und ist damit an
- * diesen Ort gebunden. Siehe docs/CONCEPT.md, Abschnitt 3.
+ * diesen Ort gebunden. Siehe Konzept vom 25.08.2026, Abschnitt 3.
  */
 class MagicConstantResolver
 {

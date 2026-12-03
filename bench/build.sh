@@ -2,8 +2,8 @@
 #
 # Build-Schritt fuer Variante 4. Kompiliert jede Einstiegsseite des Korpus
 # einmal vorab nach bench/app-compiled/ - Deployment-Modell C aus
-# docs/CONCEPT.md Abschnitt 6. Die Kompilierung liegt damit ausdruecklich
-# nicht im Request-Pfad.
+# dem Konzept vom 25.08.2026, Abschnitt 6. Die Kompilierung liegt damit
+# ausdruecklich nicht im Request-Pfad.
 #
 # Die Kompilate enthalten durch die Aufloesung magischer Konstanten absolute
 # Pfade und gelten nur an diesem Ort. Nach einem Verschieben des Projekts
@@ -31,7 +31,8 @@ for page in "${PAGES[@]}"; do
 done
 
 # Preload-Dateien, von Hand geschrieben statt generiert: fuer die Messung
-# reicht das, ein Generator waere eine eigene Ausbaustufe (siehe CONCEPT §2).
+# reicht das, ein Generator waere eine eigene Ausbaustufe (siehe Konzept
+# vom 25.08.2026, Abschnitt 2).
 # opcache_compile_file() kompiliert, ohne auszufuehren - deshalb sind auch
 # Dateien mit Top-Level-return unbedenklich.
 # $1 = Zieldatei, danach die Dateiliste ueber stdin.

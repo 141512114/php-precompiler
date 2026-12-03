@@ -51,7 +51,7 @@ Solche Werte gehören nicht ins Paper.
 | v5 | an | ja | `bench/app-static` — Obergrenze |
 
 Verglichen wird **v4 gegen v3**, nicht gegen v1. Gegen „OPcache aus" zu messen
-wäre unehrlich, weil kein Produktionssystem so läuft (CONCEPT §5).
+wäre unehrlich, weil kein Produktionssystem so läuft (Konzept vom 25.08.2026, Abschnitt 5).
 
 ## Was gemessen wird
 

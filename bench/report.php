@@ -7,7 +7,7 @@
  *   bench/results/platzhalter.txt die Werte des Registers aus dem Paper-Geruest
  *
  * Perzentile ueber Nearest-Rank. Mittelwerte werden bewusst nicht berichtet:
- * sie verstecken Ausreisser (docs/CONCEPT.md Abschnitt 5).
+ * sie verstecken Ausreisser (Konzept vom 25.08.2026, Abschnitt 5).
  */
 
 $root    = dirname( __DIR__ );

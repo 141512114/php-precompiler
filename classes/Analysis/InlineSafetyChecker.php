@@ -13,7 +13,7 @@ use General\File\Include\FileInclude;
  * Ein falsch-positives Ergebnis macht die Seite kaputt. Die Asymmetrie ist der
  * ganze Grund für diese Klasse.
  *
- * Die Kriterien sind in docs/CONCEPT.md, Abschnitt 3, dokumentiert.
+ * Die Kriterien sind im Konzept vom 25.08.2026, Abschnitt 3, dokumentiert.
  */
 class InlineSafetyChecker
 {

@@ -11,7 +11,7 @@
  *                                    Erzeugt aus Aufzeichnungen eine OPcache-Preload-Datei.
  *
  * Die Kompilierung gehört als Build-Schritt ins Deployment, nicht in den
- * Request-Pfad — siehe docs/CONCEPT.md, Abschnitt 6.
+ * Request-Pfad — siehe Konzept vom 25.08.2026, Abschnitt 6.
  */
 
 use General\Analysis\IncludeGraph;
