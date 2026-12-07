@@ -70,7 +70,7 @@ final class ProcessRunner
             proc_terminate( $process );
             usleep( 200000 );
 
-            if ( ( proc_get_status( $process )['running'] ?? FALSE ) ) {
+            if ( proc_get_status( $process )['running'] ) {
                 proc_terminate( $process, 9 );
             }
 

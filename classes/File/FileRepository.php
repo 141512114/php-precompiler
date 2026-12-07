@@ -16,6 +16,7 @@ class FileRepository
         $this->factory = $factory;
     }
 
+    /** @return File[] */
     public function getAllIncludedFiles(): array
     {
         $filesFound = get_included_files();
