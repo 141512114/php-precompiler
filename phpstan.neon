@@ -1,0 +1,29 @@
+# Statische Analyse für CI und lokal (composer analyse).
+# Level 6 als Start: Bei Einführung (07.12.2026) blieben dort nur Befunde,
+# die PHPStan wegen include/global nicht durchschauen kann (unten begründet).
+# Level 8 hatte 56 Befunde, überwiegend Nullability, später angehen.
+parameters:
+    level: 6
+    paths:
+        - classes
+        - config
+        - bin
+        - index.php
+        - tests/run.php
+    ignoreErrors:
+        # index.php bekommt $_FILEREPOSITORY, $_CACHE, $_CONTAINER aus config/initializer.php
+        # per require_once. PHPStan verfolgt Variablen über Includes nicht.
+        -
+            identifier: variable.undefined
+            path: index.php
+        # Test::$name wird in views/testView.php über $this gelesen (include in render()).
+        -
+            identifier: property.onlyWritten
+            path: classes/Test.php
+        # check() ändert $failed und $failures über global. PHPStan sieht das nicht
+        # und hält die Abfragen am Ende für immer gleich.
+        -
+            identifiers:
+                - notIdentical.alwaysFalse
+                - identical.alwaysTrue
+            path: tests/run.php

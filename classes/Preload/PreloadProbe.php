@@ -52,6 +52,9 @@ PHP;
             '-d', 'opcache.enable_cli=1',
             '-d', 'opcache.preload=' . $preloadFile,
             '-d', 'display_errors=stderr',
+            // Fehler beim Preload sind Startfehler. php.ini-production blendet sie aus
+            // (display_startup_errors=Off), dann fänden wir weder Schuldigen noch Unlinked-Klassen.
+            '-d', 'display_startup_errors=1',
             '-d', 'log_errors=0',
         ];
 

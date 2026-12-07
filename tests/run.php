@@ -14,11 +14,13 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use General\Analysis\IncludeGraph;
 use General\Analysis\InlineSafetyChecker;
+use General\Analysis\SafetyReport;
 use General\Analysis\TokenScanner;
 use General\Cache\FileCache;
 use General\Compile\Compiler;
 use General\Compile\CompileResult;
 use General\Compile\CompileStatus;
+use General\File\Include\FileInclude;
 
 $fixtures = __DIR__ . '/fixtures';
 
@@ -62,6 +64,8 @@ function analyse( string $root ): array
 
 /**
  * Liefert das erste Include der Wurzeldatei samt Prüfbericht.
+ *
+ * @return array{0: ?FileInclude, 1: ?SafetyReport, 2: IncludeGraph}
  */
 function firstIncludeReport( string $root ): array
 {
