@@ -12,9 +12,8 @@ Precompilation und automatisches Caching für PHP-Webanwendungen (Praxisteil ein
 ## Regeln
 
 - Commits auf Englisch im Imperativ ohne Typ („Add …“, „Verify …“), wie in der bisherigen Historie.
-- Arbeit auf einem Branch, PR gegen `master`. Gemergt wird erst nach Nolans Review.
 - Keine neuen Laufzeit-Abhängigkeiten. Composer dient nur für Entwicklungswerkzeuge.
 
 ## Projektwissen
 
-Konzept, Messergebnisse, Entscheidungen und bekannte Fallstricke liegen im Obsidian-Vault unter `Entwicklung/Projekte/php-precompiler/`, nicht in diesem Repo. Beim Sitzungsstart lädt ein Hook den aktuellen Stand.
+Konzept, Messergebnisse, Entscheidungen und bekannte Fallstricke liegen im Obsidian-Vault unter `Entwicklung/Projekte/php-precompiler/`, nicht in diesem Repo. Beim Sitzungsstart lädt ein Hook den aktuellen Stand und die globalen Git-Regeln (Branches, Commits).
