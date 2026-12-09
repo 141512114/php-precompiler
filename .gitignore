@@ -93,3 +93,6 @@ bench/results-probelauf-container
 corpus/wordpress/site/
 corpus/wordpress/build/
 corpus/wordpress/corpus.env
+
+# macOS Finder
+.DS_Store
