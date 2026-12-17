@@ -15,9 +15,10 @@ ohne externe Abhängigkeiten aus. Eingebettet wird nur, was nachweislich
 semantik-erhaltend ist; alles andere bleibt unangetastet.
 
 ```bash
-php bin/phppc analyze index.php    # Include-Graph und Sicherheitsbewertung
-php bin/phppc compile index.php    # Kompilieren (Ausgabe nach stdout)
-php tests/run.php                  # Testsuite
+php bin/phppc analyze index.php                  # Include-Graph und Sicherheitsbewertung
+php bin/phppc compile index.php [ziel.php]       # Kompilieren (Ausgabe nach stdout oder Ziel)
+php bin/phppc preload <aufnahmen> <preload.php>  # OPcache-Preload-Datei aus Aufzeichnungen
+composer test                                    # Testsuite
 ```
 
 Der Analyse-Befehl begründet für jedes Include einzeln, warum es eingebettet werden
@@ -28,19 +29,63 @@ oder „Include steht in einem bedingten Kontext".
 statt eine Einbettung zu verhindern. Das Kompilat ist dadurch an seinen Entstehungsort
 gebunden; `Compiler::withoutMagicConstantResolution()` schaltet das ab.
 
+### Preloading
+
+`bin/preload-recorder.php` wird per `auto_prepend_file` vor jeden Request gehängt und
+zeichnet auf, welche Dateien tatsächlich geladen werden. `phppc preload` macht daraus
+eine Preload-Datei, prüft sie in einem eigenen PHP-Prozess (`--bootstrap`,
+`--preload-user`) und trägt fehlende Elternklassen nach. `--report` schreibt dazu
+einen JSON-Bericht mit Abdeckung und nicht verlinkbaren Klassen.
+
+### Korpus und Messungen
+
+- `corpus/wordpress/`: reproduzierbarer WordPress-Shop (WooCommerce, Yoast SEO,
+  Contact Form 7, Storefront) als realistischer Prüfstein für den Preload-Generator.
+  Ablauf in [`corpus/wordpress/README.md`](corpus/wordpress/README.md).
+- `bench/`: Benchmark-Harness für die Zahlen im Paper. Fünf Varianten von „OPcache aus"
+  bis zur statischen Obergrenze, verschachtelte Durchgänge, Robustheitsprüfung je
+  Kennzahl. Details in [`bench/README.md`](bench/README.md).
+
+### Caching auf Abruf: `auto_cache.php`
+
+Wer keinen Build-Schritt einrichten will, bindet `auto_cache.php` als erste Anweisung
+des Einstiegsskripts ein:
+
+```php
+<?php
+require_once __DIR__ . '/php-precompiler/auto_cache.php';
+```
+
+Alternativ ganz ohne Änderung am Projekt per `php.ini`:
+`auto_prepend_file = /pfad/zu/php-precompiler/auto_cache.php`.
+
+Der erste Request kompiliert das Skript und legt es mit Manifest im Cache ab, alle
+weiteren führen nur noch das Kompilat aus (per `include`, damit OPcache greift).
+Ändert sich eine beteiligte Datei, wird neu kompiliert. Gibt es nichts einzubetten,
+merkt sich der Cache das und das Original läuft unverändert.
+
+Optional vor dem Einbinden: `define( 'PHPPC_CACHE_DIR', … )` (Standard: `cache/`
+neben `auto_cache.php`) und `define( 'PHPPC_DISABLE', TRUE )` zum Abschalten.
+
+Grenzen:
+
+- Code vor dem Einbinden ist schon gelaufen und wird aus dem Kompilat entfernt; nur
+  `declare`, `namespace` und `use` bleiben stehen. Steht das Einbinden nicht auf
+  oberster Ebene (etwa in einem `if`), läuft dieser Code doppelt.
+- Die Gültigkeit prüft das Manifest über einen Hash jeder beteiligten Datei, und zwar
+  bei jedem Request. Das ist korrekt, kostet aber Zeit.
+- Unter Apache sperrt eine `.htaccess` das Cache-Verzeichnis. Bei anderen Servern gehört
+  es aus dem Document Root heraus, sonst ist der kompilierte Quelltext abrufbar.
+- Laut Konzept (Abschnitt 6) gehört die Kompilierung in den Build-Schritt, nicht in den
+  Request-Pfad. `auto_cache.php` ist die bequeme Variante; empfohlen bleibt
+  `phppc compile` beim Deployment.
+
 ## Geplant
 
 Eine kurze Auflistung der für dieses Projekt geplanten Funktionen und ihrer möglichen Verwendung.
 
-- Es sollte möglich sein, über die Befehlszeile mit einem Befehl wie „phppc compile“ einsatzbereite PHP-Dateien zu generieren.
-- Das Programm sollte diese Dateien bei Bedarf automatisch generieren (z. B. wenn ein Benutzer dies durch den Aufruf der Seite „xyz“ auslöst).
-- Das Programm sollte ressourcenschonend und benutzerfreundlich sein. Um das Caching auf Abruf zu aktivieren, fügt man einfach
-
-  ```php
-  require_once("[project_dir]/php_precompiler/auto_cache.php");
-  ```
-
-irgendwo am Anfang des Projekts ein, und es erledigt seine Aufgabe automatisch ohne weitere Konfiguration (!!! höchst unwahrscheinlich !!!).
+Ursprünglich standen hier auch `phppc compile` und das Caching auf Abruf über
+`auto_cache.php`. Beides ist inzwischen umgesetzt (siehe oben).
 
 Dieses Projekt wird im Wesentlichen eine primitivere Form des Cachings sein (glaube ich), sodass es seinen „Konkurrenten“ unterlegen sein wird.
 
