@@ -26,15 +26,15 @@ class FileSanitizer
     public function stripPhpTags( string $content ): string
     {
         // Entferne öffnende PHP-Tags (<?php, <?=, <?)
-        $content = preg_replace( '/^<\?(?:php)?\s*/i', '', $content );
+        $content = $this->replace( '/^<\?(?:php)?\s*/i', '', $content );
 
         // Entferne schließende PHP-Tags am Ende
-        $content = preg_replace( '/\s*\?>\s*$/', '', $content );
+        $content = $this->replace( '/\s*\?>\s*$/', '', $content );
 
         // Entferne führende/trailing Leerzeilen
         $content = trim( $content );
         // Reduziere mehrfache Leerzeilen auf maximal eine
-        return preg_replace( '/\n{3,}/', "\n\n", $content );
+        return $this->replace( '/\n{3,}/', "\n\n", $content );
     }
 
     /**
@@ -50,7 +50,7 @@ class FileSanitizer
         $replacement = str_repeat( "\n", $maxBlankLines + 1 );
         $pattern     = '/\n{' . ( $maxBlankLines + 2 ) . ',}/';
 
-        return preg_replace( $pattern, $replacement, $content );
+        return $this->replace( $pattern, $replacement, $content );
     }
 
     /**
@@ -76,14 +76,23 @@ class FileSanitizer
     public function stripComments( string $content ): string
     {
         // Entferne mehrzeilige Kommentare /* ... */
-        $content = preg_replace( '/\/\*.*?\*\//s', '', $content );
+        $content = $this->replace( '/\/\*.*?\*\//s', '', $content );
 
         // Entferne einzeilige Kommentare // ...
-        $content = preg_replace( '/\/\/.*$/m', '', $content );
+        $content = $this->replace( '/\/\/.*$/m', '', $content );
 
         // Entferne # Kommentare
-        $content = preg_replace( '/#.*$/m', '', $content );
+        $content = $this->replace( '/#.*$/m', '', $content );
 
         return $this->reduceBlankLines( trim( $content ) );
+    }
+
+    /**
+     * preg_replace() ohne NULL: Scheitert der Ausdruck (z. B. am Backtrack-Limit),
+     * bleibt der Inhalt unverändert, statt stillschweigend leer zu werden.
+     */
+    private function replace( string $pattern, string $replacement, string $content ): string
+    {
+        return preg_replace( $pattern, $replacement, $content ) ?? $content;
     }
 }
