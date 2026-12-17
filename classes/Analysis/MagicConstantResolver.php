@@ -37,6 +37,7 @@ class MagicConstantResolver
      * @param string   $source   Der Quelltext.
      * @param string   $path     Absoluter Pfad der Datei, aus der der Quelltext stammt.
      * @param int|null $replaced Wird mit der Anzahl der Ersetzungen befüllt.
+     * @param-out int $replaced
      *
      * @return string Der Quelltext mit aufgelösten Konstanten.
      */

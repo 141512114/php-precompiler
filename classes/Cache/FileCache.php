@@ -113,10 +113,16 @@ class FileCache
 
         }
 
-        return $this->writeAtomic(
-            $this->getManifestPath( $filePath ),
-            json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES )
-        );
+        $json = json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
+
+        // Ohne Manifest fiele has() auf die mtime-Prüfung zurück, die geänderte
+        // Includes nicht bemerkt. Dann lieber gar keinen Eintrag.
+        if ( $json === FALSE ) {
+            $this->delete( $filePath );
+            return FALSE;
+        }
+
+        return $this->writeAtomic( $this->getManifestPath( $filePath ), $json );
     }
 
     /**

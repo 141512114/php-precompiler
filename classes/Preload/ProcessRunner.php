@@ -12,8 +12,8 @@ namespace General\Preload;
 final class ProcessRunner
 {
     /**
-     * @param string[] $command Programm und Argumente.
-     * @param int      $timeout Frist in Sekunden.
+     * @param list<string> $command Programm und Argumente.
+     * @param int          $timeout Frist in Sekunden.
      *
      * @return array{started: bool, exit: int, stdout: string, stderr: string, timedOut: bool}
      */
@@ -53,7 +53,11 @@ final class ProcessRunner
 
             foreach ( $read as $stream ) {
 
-                $index            = array_search( $stream, $open, TRUE );
+                $index = array_search( $stream, $open, TRUE );
+
+                // stream_select() liefert nur Streams aus $open zurück.
+                if ( $index === FALSE ) continue;
+
                 $buffers[$index] .= (string) fread( $stream, 8192 );
 
                 if ( feof( $stream ) ) {
