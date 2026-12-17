@@ -29,14 +29,16 @@ class Container
     /**
      * Get an instance (creates it once, then reuses).
      *
-     * @param string $id The class/interface name.
+     * @template T of object
      *
-     * @return object The instance.
+     * @param class-string<T> $id The class/interface name.
+     *
+     * @return T The instance.
      */
     public function get( string $id ): object
     {
         // Bereits instanziiert? Zurückgeben (Singleton-Verhalten)
-        if ( isset( $this->instances[ $id ] ) ) return $this->instances[ $id ];
+        if ( isset( $this->instances[ $id ] ) ) return $this->instanceOf( $id, $this->instances[ $id ] );
 
         // Factory vorhanden?
         if ( !isset( $this->factories[ $id ] ) ) {
@@ -46,7 +48,25 @@ class Container
         // Instanz erstellen und cachen
         $this->instances[ $id ] = $this->factories[ $id ]( $this );
 
-        return $this->instances[ $id ];
+        return $this->instanceOf( $id, $this->instances[ $id ] );
+    }
+
+    /**
+     * Stellt sicher, dass eine Factory wirklich die angefragte Klasse liefert.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $id
+     *
+     * @return T
+     */
+    private function instanceOf( string $id, object $instance ): object
+    {
+        if ( !$instance instanceof $id ) {
+            throw new RuntimeException( "Factory for $id returned " . $instance::class );
+        }
+
+        return $instance;
     }
 
     /**
