@@ -62,7 +62,7 @@ class IncludeGraph
     }
 
     /**
-     * @param string[] $ancestry Pfade der aktuell offenen Aufrufkette (Zyklenerkennung).
+     * @param list<string> $ancestry Pfade der aktuell offenen Aufrufkette (Zyklenerkennung).
      */
     private function walk( string $path, array $ancestry ): void
     {
