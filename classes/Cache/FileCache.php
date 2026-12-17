@@ -180,6 +180,18 @@ class FileCache
         return TRUE;
     }
 
+    /**
+     * Pfad der Datei, in der der Inhalt eines Eintrags liegt.
+     *
+     * Für Aufrufer, die das Kompilat direkt per include ausführen wollen,
+     * statt es als String zu lesen — nur so kann OPcache es zwischenspeichern.
+     * Ob der Eintrag gültig ist, sagt erst has().
+     */
+    public function pathFor( string $filePath ): string
+    {
+        return $this->getCachePath( $filePath );
+    }
+
     public function get( string $filePath ): string|false
     {
         if ( !$this->has( $filePath ) ) return FALSE;
