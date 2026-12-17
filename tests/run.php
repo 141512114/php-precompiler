@@ -795,6 +795,8 @@ check( 'skipBootstrap erkennt nur auto_cache.php als ganzen Dateinamen', \Genera
 
 exec( 'rm -rf ' . escapeshellarg( $acDir ) );
 
+require __DIR__ . '/constants.php';
+
 ####################################################################
 
 printf(
