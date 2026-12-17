@@ -9,11 +9,15 @@
  *   phppc preload <verzeichnis> <ziel.php> [--report=<datei.json>]
  *                 [--bootstrap=<datei.php>] [--preload-user=<name>]
  *                                    Erzeugt aus Aufzeichnungen eine OPcache-Preload-Datei.
+ *   phppc coverage <wurzel.php> <verzeichnis> [--report=<datei.json>] [--constants=<datei.json>]
+ *                                    Vergleicht den Include-Graphen mit den Aufzeichnungen.
  *
  * Die Kompilierung gehört als Build-Schritt ins Deployment, nicht in den
  * Request-Pfad — siehe Konzept vom 25.08.2026, Abschnitt 6.
  */
 
+use General\Analysis\ConstantTable;
+use General\Analysis\CoverageReport;
 use General\Analysis\IncludeGraph;
 use General\Analysis\InlineSafetyChecker;
 use General\Analysis\TokenScanner;
@@ -50,6 +54,10 @@ if ( $command === 'preload' ) {
     exit( commandPreload( array_slice( $argv, 2 ) ) );
 }
 
+if ( $command === 'coverage' ) {
+    exit( commandCoverage( array_slice( $argv, 2 ) ) );
+}
+
 if ( $command === NULL || $file === NULL ) {
     usage();
     exit( 1 );
@@ -76,7 +84,10 @@ function usage(): void
     echo "  phppc analyze <datei>           Include-Graph und Sicherheitsbewertung anzeigen\n";
     echo "  phppc compile <datei> [ziel]    Datei kompilieren\n";
     echo "  phppc preload <verzeichnis> <ziel.php> [--report=<datei.json>] [--bootstrap=<datei.php>] [--preload-user=<name>]\n";
-    echo "                                  Preload-Datei aus Aufzeichnungen erzeugen\n\n";
+    echo "                                  Preload-Datei aus Aufzeichnungen erzeugen\n";
+    echo "  phppc coverage <wurzel.php> <verzeichnis> [--report=<datei.json>] [--constants=<datei.json>]\n";
+    echo "                                  Statische Abdeckung gegen Aufzeichnungen messen\n";
+    echo "                                  (--constants: Laufzeitwerte statt statischer Auflösung)\n\n";
 }
 
 /**
@@ -158,6 +169,27 @@ function commandAnalyze( string $path ): int
 
             foreach ( $report->getWarnings() as $warning ) {
                 echo "      " . C_YELL . "! $warning" . C_RESET . "\n";
+            }
+
+            // Auflösung über Benutzerkonstanten: nur Analyse, je Auflösung eine Zeile
+            foreach ( $graph->getResolutions( $include ) as $resolution ) {
+
+                $target = $resolution->target() !== NULL
+                    ? relative( $resolution->target(), $root )
+                    : '(nicht aufgelöst)';
+
+                printf(
+                    "      %s %s %s" . C_DIM . " · Konstanten: %s" . C_RESET . "\n",
+                    $resolution->safe() ? C_GREEN . 'sicher' . C_RESET : C_YELL . 'unsicher' . C_RESET,
+                    '⇒',
+                    $target,
+                    implode( ', ', $resolution->constants() )
+                );
+
+                foreach ( $resolution->reasons() as $reason ) {
+                    echo "        " . C_DIM . "· " . shorten( $reason, $root ) . C_RESET . "\n";
+                }
+
             }
 
         }
@@ -308,6 +340,142 @@ function commandPreload( array $args ): int
     }
 
     printPreloadReport( $report, $target );
+
+    return 0;
+}
+
+/**
+ * Misst, wie viel der aufgezeichneten Dateien der Include-Graph findet.
+ *
+ * Zwei Wege (Spec vom 29.11.2026, Änderung vom 17.12.2026):
+ *   ohne --constants  statisch, Konstanten nur aus dem Code (Ansatz 2)
+ *   mit --constants   Start mit den echten Werten nach dem Booten (Ansatz 3),
+ *                     erzeugt etwa mit corpus/wordpress/dump-constants.php
+ *
+ * @param string[] $args Argumente nach dem Befehlsnamen.
+ */
+function commandCoverage( array $args ): int
+{
+    $positional = [];
+    $options    = [];
+
+    foreach ( $args as $arg ) {
+
+        if ( !str_starts_with( $arg, '--' ) ) {
+            $positional[] = $arg;
+            continue;
+        }
+
+        $name = explode( '=', substr( $arg, 2 ), 2 );
+
+        if ( !in_array( $name[ 0 ], [ 'report', 'constants' ], TRUE ) || !isset( $name[ 1 ] ) || $name[ 1 ] === '' ) {
+            fwrite( STDERR, "Unbekannte oder unvollständige Option: $arg\n" );
+            usage();
+            return 1;
+        }
+
+        $options[ $name[ 0 ] ] = $name[ 1 ];
+
+    }
+
+    if ( count( $positional ) !== 2 ) {
+        usage();
+        return 1;
+    }
+
+    [ $rootFile, $dir ] = $positional;
+
+    try {
+
+        $real = realpath( $rootFile );
+
+        if ( $real === FALSE || !is_file( $real ) ) {
+            throw new RuntimeException( "Datei nicht gefunden: $rootFile" );
+        }
+
+        $initial = NULL;
+
+        if ( isset( $options[ 'constants' ] ) ) {
+
+            $data = json_decode( (string) @file_get_contents( $options[ 'constants' ] ), TRUE );
+
+            if ( !is_array( $data ) ) {
+                throw new RuntimeException( 'Konstanten-Datei nicht lesbar: ' . $options[ 'constants' ] );
+            }
+
+            // Format von dump-constants.php ({"constants": {…}}) oder eine flache Liste
+            $values = is_array( $data[ 'constants' ] ?? NULL ) ? $data[ 'constants' ] : $data;
+            $seed   = [];
+
+            foreach ( $values as $name => $value ) {
+                if ( is_string( $name ) && ( is_string( $value ) || is_int( $value ) ) ) $seed[ $name ] = (string) $value;
+            }
+
+            $initial = new ConstantTable();
+            $initial->seed( $seed, 'Laufzeitwert' );
+
+        }
+
+        $set    = RecordingSet::fromDirectory( $dir, realpath( __DIR__ . '/preload-recorder.php' ) ?: __DIR__ . '/preload-recorder.php' );
+        $start  = microtime( TRUE );
+        $graph  = ( new IncludeGraph( NULL, $initial ) )->build( $real );
+        $time   = microtime( TRUE ) - $start;
+        $report = CoverageReport::build( $graph, $set, $initial === NULL ? CoverageReport::MODE_STATIC : CoverageReport::MODE_RUNTIME );
+
+        if ( isset( $options[ 'report' ] ) ) {
+
+            $data = $report->toArray() + [ 'seconds' => round( $time, 2 ), 'walks' => $graph->getWalkCount() ];
+            $json = json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+
+            if ( $json === FALSE || file_put_contents( $options[ 'report' ], $json . "\n" ) === FALSE ) {
+                throw new RuntimeException( 'Konnte Bericht nicht nach ' . $options[ 'report' ] . ' schreiben.' );
+            }
+
+        }
+
+    } catch ( Throwable $e ) {
+
+        fwrite( STDERR, C_RED . 'Fehler: ' . $e->getMessage() . C_RESET . "\n" );
+
+        return 1;
+
+    }
+
+    echo "\n" . C_BOLD . "Coverage-Bericht" . C_RESET . " (" . ( $report->mode() === CoverageReport::MODE_STATIC ? 'statisch' : 'mit Laufzeitwerten' ) . ")\n";
+    echo C_DIM . str_repeat( '─', 72 ) . C_RESET . "\n";
+    echo "Wurzel:         $real\n";
+    echo "Aufgezeichnet:  " . $report->recorded() . " Dateien aus " . $set->requestCount() . " Requests\n";
+    echo "Im Graphen:     " . $report->graphFiles() . " Dateien (" . $graph->getWalkCount() . " Durchläufe, " . round( $time, 2 ) . " s)\n";
+    echo "Gefunden:       " . count( $report->found() ) . " (sicher " . $report->foundSafe() . ", unsicher " . $report->foundUnsafe() . ")\n";
+    echo "Fehlend:        " . count( $report->missing() ) . "\n";
+    echo "Zusätzlich:     " . count( $report->extra() ) . "\n";
+    printf( "Quote:          %.1f %%\n", $report->ratio() * 100 );
+
+    $sections = [
+        'Häufigste Lückengründe (Include-Stellen)' => array_slice( $report->gapReasons(), 0, 10, TRUE ),
+        'Fehlende Dateien nach Bereich'            => array_slice( $report->missingByArea(), 0, 10, TRUE ),
+        'Einstiegspunkte (uri)'                    => array_slice( $report->entryPoints(), 0, 10, TRUE ),
+    ];
+
+    foreach ( $sections as $title => $rows ) {
+
+        if ( $rows === [] ) continue;
+
+        echo "\n" . C_BOLD . $title . C_RESET . "\n";
+
+        foreach ( $rows as $label => $count ) {
+            printf( "  %5d  %s\n", $count, shorten( (string) $label, dirname( $real ) ) );
+        }
+
+    }
+
+    echo "\n" . C_BOLD . "Annahmen" . C_RESET . "\n";
+
+    foreach ( $report->assumptions() as $assumption ) {
+        echo "  " . C_DIM . "· $assumption" . C_RESET . "\n";
+    }
+
+    echo "\n";
 
     return 0;
 }
