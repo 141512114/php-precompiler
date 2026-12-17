@@ -729,6 +729,73 @@ check( 'analyze funktioniert weiterhin', $exitAnalyze === 0 );
 exec( 'rm -rf ' . escapeshellarg( $cliDir ) );
 
 ####################################################################
+echo "\n\033[1mauto_cache.php\033[0m\n";
+####################################################################
+
+$acDir   = realpath( sys_get_temp_dir() ) . '/phppc-auto-' . getmypid();
+$acCache = $acDir . '/cache';
+$acBoot  = dirname( __DIR__ ) . '/auto_cache.php';
+mkdir( $acDir, 0777, TRUE );
+
+// Code vor dem Einbinden ist beim Ausführen des Kompilats schon gelaufen und darf
+// dort nicht noch einmal stehen (sonst: Konstante/Funktion doppelt).
+$acRoot = $acDir . '/root.php';
+file_put_contents( $acRoot, "<?php\ndeclare(strict_types=1);\ndefine( 'PHPPC_CACHE_DIR', " . var_export( $acCache, TRUE ) . " );\nfunction acHelper(): string { return 'vorher'; }\necho \"Kopf\\n\";\n"
+    . 'require_once ' . var_export( $acBoot, TRUE ) . ";\n"
+    . "\$title = 'Hallo';\ninclude __DIR__ . '/partial.php';\necho acHelper(), ' ', basename( __FILE__ ), ' ', __DIR__, \"\\n\";\n" );
+file_put_contents( $acDir . '/partial.php', "<?php echo \"Partial: \$title\\n\";\n" );
+
+$acRun = fn( string $script, string $options = '' ): string => (string) shell_exec(
+    escapeshellarg( PHP_BINARY ) . ' -d opcache.enable_cli=0 ' . $options . ' ' . escapeshellarg( $script ) . ' 2>&1'
+);
+$acExpected = "Kopf\nPartial: Hallo\nvorher root.php $acDir\n";
+$acEntry    = $acCache . '/' . md5( $acRoot ) . '.txt';
+
+$acFirst = $acRun( $acRoot );
+check( 'Erster Aufruf: gleiche Ausgabe wie das Original', $acFirst === $acExpected, $acFirst );
+check( 'Erster Aufruf legt Kompilat an', is_file( $acEntry ) && str_contains( (string) file_get_contents( $acEntry ), 'eingebettet: partial.php' ) );
+
+$acCompiled = (string) @file_get_contents( $acEntry );
+check( 'Kompilat beginnt nach dem Einbinden, declare bleibt', str_contains( $acCompiled, 'declare(strict_types=1);' ) && !str_contains( $acCompiled, 'auto_cache.php' ) && !str_contains( $acCompiled, 'function acHelper' ) );
+check( 'Cache-Verzeichnis ist für HTTP gesperrt', is_file( $acCache . '/.htaccess' ) );
+check( 'Zweiter Aufruf: gleiche Ausgabe', $acRun( $acRoot ) === $acExpected );
+
+// Treffer nachweisen: das Kompilat gezielt verfälschen, die Quellen bleiben gleich.
+file_put_contents( $acEntry, "<?php echo 'aus dem Cache';" );
+check( 'Gültiger Eintrag wird ausgeführt statt neu kompiliert', $acRun( $acRoot ) === "Kopf\naus dem Cache" );
+
+file_put_contents( $acDir . '/partial.php', "<?php echo \"Geändert: \$title\\n\";\n" );
+$acChanged = $acRun( $acRoot );
+check( 'Geändertes Include führt zu neuer Kompilierung', $acChanged === str_replace( 'Partial', 'Geändert', $acExpected ), $acChanged );
+
+// Nichts einzubetten: leerer Eintrag, das Original läuft weiter.
+$acPlain = $acDir . '/plain.php';
+file_put_contents( $acPlain, "<?php\ndefine( 'PHPPC_CACHE_DIR', " . var_export( $acCache, TRUE ) . " );\nrequire_once " . var_export( $acBoot, TRUE ) . ";\necho 'schlicht';\n" );
+check( 'Ohne Includes: Ausgabe unverändert', $acRun( $acPlain ) === 'schlicht' );
+check( 'Ohne Includes: leerer Eintrag heißt „Original ausführen"', ( @filesize( $acCache . '/' . md5( $acPlain ) . '.txt' ) ) === 0 && $acRun( $acPlain ) === 'schlicht' );
+
+// Abschalten
+$acOff = $acDir . '/off.php';
+file_put_contents( $acOff, "<?php\nconst PHPPC_DISABLE = TRUE;\ndefine( 'PHPPC_CACHE_DIR', " . var_export( $acCache, TRUE ) . " );\nrequire_once " . var_export( $acBoot, TRUE ) . ";\n\$title = 'aus';\ninclude __DIR__ . '/partial.php';\n" );
+check( 'PHPPC_DISABLE schaltet ab', $acRun( $acOff ) === "Geändert: aus\n" && !is_file( $acCache . '/' . md5( $acOff ) . '.txt' ) );
+
+// Ohne Änderung am Projekt: als auto_prepend_file. Damit der Test nicht ins cache/ des
+// Repos schreibt, setzt eine kleine Prepend-Datei vorher PHPPC_CACHE_DIR.
+$acPrependCfg = $acDir . '/cfg.php';
+file_put_contents( $acPrependCfg, "<?php define( 'PHPPC_CACHE_DIR', " . var_export( $acCache, TRUE ) . " ); require " . var_export( $acBoot, TRUE ) . ";\n" );
+$acPre = $acDir . '/prepend.php';
+file_put_contents( $acPre, "<?php\n\$title = 'vorgeschaltet';\ninclude __DIR__ . '/partial.php';\n" );
+$acPreOut = $acRun( $acPre, '-d auto_prepend_file=' . escapeshellarg( $acPrependCfg ) );
+check( 'Als auto_prepend_file: gleiche Ausgabe', $acPreOut === "Geändert: vorgeschaltet\n", $acPreOut );
+check( 'Als auto_prepend_file: Kompilat angelegt', str_contains( (string) @file_get_contents( $acCache . '/' . md5( $acPre ) . '.txt' ), 'eingebettet: partial.php' ) );
+
+check( 'skipBootstrap lässt Inhalt ohne Einbinden unverändert', \General\Cache\AutoCache::skipBootstrap( "<?php\necho 1;\n" ) === "<?php\necho 1;\n" );
+check( 'skipBootstrap gibt bei namespace mit Klammern auf', \General\Cache\AutoCache::skipBootstrap( "<?php\nnamespace A { }\nrequire '/x/auto_cache.php';\necho 1;" ) === "<?php\nnamespace A { }\nrequire '/x/auto_cache.php';\necho 1;" );
+check( 'skipBootstrap erkennt nur auto_cache.php als ganzen Dateinamen', \General\Cache\AutoCache::skipBootstrap( "<?php\nrequire '/x/my_auto_cache.php';\necho 1;" ) === "<?php\nrequire '/x/my_auto_cache.php';\necho 1;" );
+
+exec( 'rm -rf ' . escapeshellarg( $acDir ) );
+
+####################################################################
 
 printf(
     "\n\033[1m%d bestanden, %d fehlgeschlagen\033[0m\n",

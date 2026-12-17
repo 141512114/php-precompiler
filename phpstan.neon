@@ -9,6 +9,7 @@ parameters:
         - config
         - bin
         - index.php
+        - auto_cache.php
         - tests/run.php
     ignoreErrors:
         # index.php bekommt $_FILEREPOSITORY, $_CACHE, $_CONTAINER aus config/initializer.php
