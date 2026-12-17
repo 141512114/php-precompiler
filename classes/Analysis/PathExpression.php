@@ -397,7 +397,7 @@ class PathExpression
      *
      * Geprüft im laufenden Prozess: definiert, aber nicht vom Benutzer.
      */
-    private static function isBuiltinConstant( string $name ): bool
+    public static function isBuiltinConstant( string $name ): bool
     {
         /** @var array<string, true>|null $builtin Eingebaute Konstanten ändern sich zur Laufzeit nicht. */
         static $builtin = NULL;

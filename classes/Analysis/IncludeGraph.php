@@ -181,6 +181,21 @@ class IncludeGraph
         }
 
         $table->define( $definition->name(), $value, $kind, "$path:{$definition->line()}", $deps );
+
+        // Polyfills (etwa sodium_compat) definieren Konstanten, die PHP oder eine
+        // Erweiterung schon mitbringt, in einem Zweig, der dann gar nicht läuft.
+        // Der eingebaute Wert ist deshalb immer eine Kandidatin.
+        $name = ltrim( $definition->name(), '\\' );
+
+        if ( PathExpression::isBuiltinConstant( $name ) ) {
+
+            $builtin = constant( $name );
+
+            if ( is_scalar( $builtin ) ) {
+                $table->addCandidate( $name, is_bool( $builtin ) ? ( $builtin ? '1' : '' ) : (string) $builtin, 'eingebaute Konstante dieser PHP-Umgebung' );
+            }
+
+        }
     }
 
     /**

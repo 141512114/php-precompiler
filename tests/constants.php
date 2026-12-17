@@ -379,6 +379,15 @@ foreach ( $table->names() as $name ) {
 check( 'Gegenprobe: Laufzeitwerte gelesen', count( $runtime ) >= 7, json_encode( $runtime ) ?: '' );
 check( 'Jeder sichere Wert stimmt mit der Laufzeit überein', $compared >= 7 && $wrong === [], 'verglichen: ' . $compared . ', abweichend: ' . implode( ', ', $wrong ) );
 
+// Polyfill einer eingebauten Konstante (wie sodium_compat): Zur Laufzeit gilt
+// der eingebaute Wert, der Zweig mit dem Polyfill läuft gar nicht.
+$root  = constFixture( 'polyfill', [
+    'root.php'     => "<?php\nif ( ! extension_loaded( 'x' ) ) require __DIR__ . '/compat.php';\n",
+    'compat.php'   => "<?php\nconst E_ALL = 1;\nconst OWN_CONST = 2;\n",
+] );
+$table = ( new IncludeGraph() )->build( $root )->getConstantTable();
+check( 'Polyfill einer eingebauten Konstante ist mehrdeutig', $table->isAmbiguous( 'E_ALL', NULL ) && reasonsContain( $table->reasons( 'E_ALL', NULL ), 'eingebaute Konstante' ) && !$table->isAmbiguous( 'OWN_CONST', NULL ) );
+
 ####################################################################
 echo "\n\033[1mKonstanten – Laufzeitwerte (Ansatz 3)\033[0m\n";
 ####################################################################
