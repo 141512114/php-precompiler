@@ -1,9 +1,9 @@
 # Statische Analyse für CI und lokal (composer analyse).
-# Level 6 als Start: Bei Einführung (07.12.2026) blieben dort nur Befunde,
-# die PHPStan wegen include/global nicht durchschauen kann (unten begründet).
-# Level 8 hatte 56 Befunde, überwiegend Nullability, später angehen.
+# Bei Einführung (07.12.2026) Level 6, seit 17.12.2026 Level 8 (Nullability
+# behoben). Ignoriert werden nur Befunde, die PHPStan wegen include/global
+# nicht durchschauen kann (unten begründet).
 parameters:
-    level: 6
+    level: 8
     paths:
         - classes
         - config

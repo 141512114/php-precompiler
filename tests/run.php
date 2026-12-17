@@ -12,6 +12,7 @@
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
+use General\Analysis\FileFacts;
 use General\Analysis\IncludeGraph;
 use General\Analysis\InlineSafetyChecker;
 use General\Analysis\SafetyReport;
@@ -50,6 +51,45 @@ function check( string $name, bool $condition, string $detail = '' ): void
 }
 
 /**
+ * Bricht ab, wenn eine Vorbedingung fehlt (Datei, Pfad, Fakten).
+ *
+ * Ohne diese Prüfung würde false/NULL stillschweigend als '' weitergereicht
+ * und der eigentliche Fehler erst später und unverständlich auffallen.
+ *
+ * @template T
+ *
+ * @param T|false|null $value
+ *
+ * @return T
+ */
+function must( mixed $value, string $what ): mixed
+{
+    if ( $value === FALSE || $value === NULL ) {
+        throw new RuntimeException( "Testvoraussetzung fehlt: $what" );
+    }
+
+    return $value;
+}
+
+/**
+ * Fakten einer Datei aus dem Graphen; der Pfad wird wie beim Aufbau normalisiert.
+ */
+function factsOf( IncludeGraph $graph, string $path ): FileFacts
+{
+    return must( $graph->getFacts( must( realpath( $path ), $path ) ), "Fakten für $path" );
+}
+
+/**
+ * glob() ohne false: Ein Fehler zählt wie keine Treffer.
+ *
+ * @return list<string>
+ */
+function globList( string $pattern ): array
+{
+    return glob( $pattern ) ?: [];
+}
+
+/**
  * Baut Graph und Prüfer für eine Fixture-Wurzeldatei.
  *
  * @return array{0: IncludeGraph, 1: InlineSafetyChecker}
@@ -71,8 +111,7 @@ function firstIncludeReport( string $root ): array
 {
     [ $graph, $checker ] = analyse( $root );
 
-    $facts    = $graph->getFacts( realpath( $root ) );
-    $includes = $facts?->getIncludes() ?? [];
+    $includes = factsOf( $graph, $root )->getIncludes();
 
     if ( $includes === [] ) return [ NULL, NULL, $graph ];
 
@@ -82,7 +121,7 @@ function firstIncludeReport( string $root ): array
 /**
  * Prüft, ob einer der Blocker den gesuchten Text enthält.
  */
-function blockerMatches( ?object $report, string $needle ): bool
+function blockerMatches( ?SafetyReport $report, string $needle ): bool
 {
     if ( $report === NULL ) return FALSE;
 
@@ -125,7 +164,7 @@ check(
     $report !== NULL && array_filter( $report->getWarnings(), static fn( $w ) => stripos( $w, 'aufgelöst' ) !== FALSE ) !== []
 );
 
-$loggerPath = realpath( "$fixtures/magicConstants/logger.php" );
+$loggerPath = must( realpath( "$fixtures/magicConstants/logger.php" ), 'logger.php' );
 $prepared   = $graph->getSource( $loggerPath );
 
 check( 'Genau eine Konstante wurde aufgelöst', $prepared?->getResolvedConstants() === 1 );
@@ -202,7 +241,7 @@ echo "\n\033[1mDynamische Pfade\033[0m\n";
 
 [ $graph ] = analyse( "$fixtures/dynamicPath/root.php" );
 
-$dynamicIncludes = $graph->getFacts( realpath( "$fixtures/dynamicPath/root.php" ) )->getIncludes();
+$dynamicIncludes = factsOf( $graph, "$fixtures/dynamicPath/root.php" )->getIncludes();
 
 check( 'Beide dynamischen Includes werden erfasst', count( $dynamicIncludes ) === 2, 'gefunden: ' . count( $dynamicIncludes ) );
 check( 'Verkettung mit Variable ist nicht statisch', $dynamicIncludes[ 0 ]->hasStaticPath() === FALSE );
@@ -213,7 +252,7 @@ echo "\n\033[1mScheinbare Includes in Kommentaren und Strings\033[0m\n";
 ####################################################################
 
 $scanner = new TokenScanner();
-$facts   = $scanner->scanFile( "$fixtures/disguised/root.php" );
+$facts   = must( $scanner->scanFile( "$fixtures/disguised/root.php" ), 'disguised/root.php' );
 
 check(
     'Kein Include in Kommentaren, Strings oder Heredoc gefunden',
@@ -229,7 +268,7 @@ echo "\n\033[1mZyklen\033[0m\n";
 
 check( 'Zyklus wird erkannt', $graph->getCycles() !== [] );
 
-$cycleInclude = $graph->getFacts( realpath( "$fixtures/cycle/a.php" ) )->getIncludes()[ 0 ];
+$cycleInclude = factsOf( $graph, "$fixtures/cycle/a.php" )->getIncludes()[ 0 ];
 
 check( 'Analyse terminiert trotz Zyklus', TRUE );
 check( 'Zyklisches Include wird blockiert', !$checker->check( $cycleInclude )->isSafe() );
@@ -240,19 +279,19 @@ echo "\n\033[1mGemischte HTML/PHP-Zieldateien\033[0m\n";
 
 [ , $report, $graph ] = firstIncludeReport( "$fixtures/mixedHtml/root.php" );
 
-$viewFacts = $graph->getFacts( realpath( "$fixtures/mixedHtml/view.php" ) );
+$viewFacts = factsOf( $graph, "$fixtures/mixedHtml/view.php" );
 
-check( 'Inline-HTML in der Zieldatei wird erkannt', $viewFacts?->hasInlineHtml() === TRUE );
+check( 'Inline-HTML in der Zieldatei wird erkannt', $viewFacts->hasInlineHtml() === TRUE );
 check( 'Es wird ein Hinweis dazu ausgegeben', $report !== NULL && $report->getWarnings() !== [] );
 
 ####################################################################
 echo "\n\033[1mDatei-Fakten\033[0m\n";
 ####################################################################
 
-$factsReturn = $scanner->scanFile( "$fixtures/topLevelReturn/config.php" );
+$factsReturn = must( $scanner->scanFile( "$fixtures/topLevelReturn/config.php" ), 'topLevelReturn/config.php' );
 check( 'top-level return wird erkannt', $factsReturn->hasTopLevelReturn() === TRUE );
 
-$factsFn = $scanner->scanFile( "$fixtures/onceMultiple/helper.php" );
+$factsFn = must( $scanner->scanFile( "$fixtures/onceMultiple/helper.php" ), 'onceMultiple/helper.php' );
 check( 'return in einer Funktion zählt nicht als top-level', $factsFn->hasTopLevelReturn() === FALSE );
 check( 'Funktionsdeklaration wird erfasst', in_array( 'helper', $factsFn->getDeclaredSymbols(), TRUE ) );
 
@@ -296,7 +335,7 @@ check(
 echo "\n\033[1m__halt_compiler — Kompilat bleibt unverändert\033[0m\n";
 ####################################################################
 
-$haltFacts = $scanner->scanFile( "$fixtures/haltCompiler/data.php" );
+$haltFacts = must( $scanner->scanFile( "$fixtures/haltCompiler/data.php" ), 'haltCompiler/data.php' );
 check( '__halt_compiler() wird erkannt', $haltFacts->hasHaltCompiler() === TRUE );
 
 $haltPath   = "$fixtures/haltCompiler/root.php";
@@ -330,7 +369,7 @@ $brokenRootResult = ( new Compiler() )->compile( $brokenRootPath );
 check( 'Defekte Wurzeldatei → SOURCE_INVALID', $brokenRootResult->getStatus() === CompileStatus::SOURCE_INVALID, $brokenRootResult->getStatus()->value );
 check( 'Defekte Wurzeldatei bleibt unverändert', $brokenRootResult->getContent() === file_get_contents( $brokenRootPath ) );
 check( 'Defekte Wurzeldatei ist trotzdem cachebar', $brokenRootResult->isCacheable() === TRUE );
-check( 'CompileResult::parses() meldet Fehler samt Zeile', !CompileResult::parses( file_get_contents( $brokenRootPath ), $parseMsg ) && str_contains( (string) $parseMsg, 'Zeile' ) );
+check( 'CompileResult::parses() meldet Fehler samt Zeile', !CompileResult::parses( must( file_get_contents( $brokenRootPath ), 'brokenRoot.php' ), $parseMsg ) && str_contains( (string) $parseMsg, 'Zeile' ) );
 check( 'CompileResult::parses() akzeptiert gültigen Code', CompileResult::parses( "<?php echo 1;" ) === TRUE );
 
 ####################################################################
@@ -426,14 +465,14 @@ $recRun = static function ( string $script, bool $withEnv ) use ( $recorder, $re
 
 $recLines = static function () use ( $recDir ): array {
     $lines = [];
-    foreach ( glob( $recDir . '/*.ndjson' ) as $f ) {
-        foreach ( file( $f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ) as $l ) $lines[] = $l;
+    foreach ( globList( $recDir . '/*.ndjson' ) as $f ) {
+        foreach ( must( file( $f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ), $f ) as $l ) $lines[] = $l;
     }
     return $lines;
 };
 
 $recClean = static function () use ( $recDir ): void {
-    foreach ( glob( $recDir . '/*.ndjson' ) as $f ) unlink( $f );
+    foreach ( globList( $recDir . '/*.ndjson' ) as $f ) unlink( $f );
 };
 
 $recRun( $recFixDir . '/page.php', FALSE );
@@ -458,11 +497,11 @@ $recClean();
 echo "\n\033[1mPreload – Aufzeichnungen einlesen\033[0m\n";
 
 // Platzhalter @FIXTURES@ wird zur Laufzeit ersetzt, damit keine absoluten Pfade im Repo stehen.
-$setFixDir = realpath( __DIR__ . '/fixtures/preload/recordings' );
+$setFixDir = must( realpath( __DIR__ . '/fixtures/preload/recordings' ), 'preload/recordings' );
 $setTmp    = sys_get_temp_dir() . '/recset-' . getmypid();
 @mkdir( $setTmp );
 foreach ( [ 'a.ndjson', 'b.ndjson' ] as $setName ) {
-    file_put_contents( $setTmp . '/' . $setName, str_replace( '@FIXTURES@', $setFixDir, file_get_contents( $setFixDir . '/' . $setName ) ) );
+    file_put_contents( $setTmp . '/' . $setName, str_replace( '@FIXTURES@', $setFixDir, must( file_get_contents( $setFixDir . '/' . $setName ), $setName ) ) );
 }
 
 $setRecorder = $setFixDir . '/files/recorder.php';
@@ -491,7 +530,7 @@ check( 'Verzeichnis mit [ ] * im Namen wird gelesen', $setOddSet->requestCount()
 unlink( $setOdd . '/a.ndjson' );
 rmdir( $setOdd );
 
-array_map( 'unlink', glob( $setTmp . '/*.ndjson' ) );
+array_map( 'unlink', globList( $setTmp . '/*.ndjson' ) );
 @rmdir( $setEmpty );
 @rmdir( $setTmp );
 
@@ -527,7 +566,7 @@ $probeDir = sys_get_temp_dir() . '/phppc-probe-' . getmypid();
 mkdir( $probeDir );
 $probe    = new \General\Preload\PreloadProbe();
 $probeRun = function ( array $files ) use ( $writer, $probe, $probeDir ) {
-    $target = $probeDir . '/preload-' . count( glob( $probeDir . '/preload-*' ) ) . '.php';
+    $target = $probeDir . '/preload-' . count( globList( $probeDir . '/preload-*' ) ) . '.php';
     $writer->write( $files, $target );
     return $probe->run( $target );
 };
@@ -566,7 +605,7 @@ $t = microtime( TRUE );
 $slowLoc = new \General\Preload\DependencyLocator( $probeDir . '/slow-bootstrap.php', PHP_BINARY, 1 );
 check( 'Locator bricht nach der Frist ab und liefert NULL', $slowLoc->locate( 'Egal' ) === NULL && microtime( TRUE ) - $t < 10 );
 
-array_map( 'unlink', glob( $probeDir . '/*' ) );
+array_map( 'unlink', globList( $probeDir . '/*' ) );
 @rmdir( $probeDir );
 
 ####################################################################
@@ -576,7 +615,7 @@ echo "\n\033[1mPreload – Generator\033[0m\n";
 // Platzhalter @FIXTURES@ wird zur Laufzeit ersetzt (siehe oben).
 $genDir  = realpath( sys_get_temp_dir() ) . '/phppc-gen-' . getmypid();
 mkdir( $genDir );
-file_put_contents( $genDir . '/all.ndjson', str_replace( '@FIXTURES@', $pf, file_get_contents( $pf . '/generator/all.ndjson' ) ) );
+file_put_contents( $genDir . '/all.ndjson', str_replace( '@FIXTURES@', $pf, must( file_get_contents( $pf . '/generator/all.ndjson' ), 'generator/all.ndjson' ) ) );
 
 file_put_contents( $genDir . '/recorder.php', "<?php\n" );
 $genSet    = \General\Preload\RecordingSet::fromDirectory( $genDir, $genDir . '/recorder.php' );
@@ -665,7 +704,7 @@ echo "\n\033[1mPreload – CLI\033[0m\n";
 $cliDir = realpath( sys_get_temp_dir() ) . '/phppc-cli-' . getmypid();
 mkdir( $cliDir . '/rec', 0777, TRUE );
 mkdir( $cliDir . '/leer' );
-file_put_contents( $cliDir . '/rec/all.ndjson', str_replace( '@FIXTURES@', $pf, file_get_contents( $pf . '/generator/all.ndjson' ) ) );
+file_put_contents( $cliDir . '/rec/all.ndjson', str_replace( '@FIXTURES@', $pf, must( file_get_contents( $pf . '/generator/all.ndjson' ), 'generator/all.ndjson' ) ) );
 
 $cliTarget = $cliDir . '/preload.php';
 $cliReport = $cliDir . '/report.json';

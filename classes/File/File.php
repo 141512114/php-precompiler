@@ -28,6 +28,9 @@ class File
     public function getContent(): false|string
     {
         $content = $this->fileHandler()->getFileContents( $this->getPath() );
+
+        if ( $content === FALSE ) return FALSE;
+
         return $this->fileSanitizer()->sanitizeContents( $content );
     }
 
