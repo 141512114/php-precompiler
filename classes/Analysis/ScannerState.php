@@ -25,7 +25,7 @@ class ScannerState
     public const FRAME_ALTERNATIVE = 'alternative';
     public const FRAME_SINGLE      = 'single';
 
-    /** @var array<int, array{kind: string, type: string, parenDepth: int}> */
+    /** @var array<int, array{kind: string, type: string, parenDepth: int, guard: ?string, name: ?string}> */
     private array $frames = [];
 
     ####################################
@@ -38,6 +38,12 @@ class ScannerState
     public int     $pendingParenBaseline = 0;
     public bool    $headerComplete       = FALSE;
     public bool    $awaitingCaseColon    = FALSE;
+
+    /** Name aus einem Kopf if ( ! defined( 'NAME' ) ), für guarded Definitionen. */
+    public ?string $pendingGuard = NULL;
+
+    /** Name einer Funktion auf oberster Ebene, deren Rumpf gleich beginnt. */
+    public ?string $pendingName = NULL;
 
     ####################################
     # Laufende Zähler
@@ -82,6 +88,8 @@ class ScannerState
         $this->pendingNeedsHeader = FALSE;
         $this->pendingIsArrowFn   = FALSE;
         $this->headerComplete     = FALSE;
+        $this->pendingGuard       = NULL;
+        $this->pendingName        = NULL;
     }
 
     /**
@@ -138,10 +146,16 @@ class ScannerState
 
     public function pushFrame( string $kind, string $type ): void
     {
+        // Guard und Funktionsname gehören zum anstehenden Konstrukt, nicht etwa
+        // zu einer Interpolation, die zufällig dazwischen geöffnet wird.
+        $own = $kind === $this->pendingKind;
+
         $this->frames[] = [
             'kind'       => $kind,
             'type'       => $type,
             'parenDepth' => $this->parenDepth,
+            'guard'      => $own ? $this->pendingGuard : NULL,
+            'name'       => $own ? $this->pendingName : NULL,
         ];
     }
 
@@ -243,6 +257,74 @@ class ScannerState
         }
 
         return FALSE;
+    }
+
+    /**
+     * Name aus if ( ! defined( 'NAME' ) ), wenn der aktuelle Punkt unmittelbar im
+     * Rumpf eines solchen if steht.
+     */
+    public function currentGuard(): ?string
+    {
+        for ( $i = count( $this->frames ) - 1; $i >= 0; $i-- ) {
+
+            if ( $this->frames[ $i ][ 'kind' ] === self::KIND_INTERPOLATION ) continue;
+
+            return $this->frames[ $i ][ 'kind' ] === self::KIND_CONDITIONAL ? $this->frames[ $i ][ 'guard' ] : NULL;
+
+        }
+
+        return NULL;
+    }
+
+    /**
+     * Steht der aktuelle Punkt in einer Bedingung außer dem innersten Guard?
+     */
+    public function isInConditionalBeyondGuard(): bool
+    {
+        $skippedGuard = FALSE;
+
+        for ( $i = count( $this->frames ) - 1; $i >= 0; $i-- ) {
+
+            $frame = $this->frames[ $i ];
+
+            if ( $frame[ 'kind' ] !== self::KIND_CONDITIONAL ) continue;
+
+            if ( !$skippedGuard && $frame[ 'guard' ] !== NULL && $i === $this->innermostIndex() ) {
+                $skippedGuard = TRUE;
+                continue;
+            }
+
+            return TRUE;
+
+        }
+
+        return FALSE;
+    }
+
+    /**
+     * Name der äußersten Funktion, wenn sie eine benannte Funktion auf oberster
+     * Ebene ist. NULL bei Methoden, Closures und außerhalb von Funktionen.
+     */
+    public function currentFunctionName(): ?string
+    {
+        foreach ( $this->frames as $frame ) {
+
+            if ( $frame[ 'kind' ] === self::KIND_FUNCTION ) return $frame[ 'name' ];
+
+        }
+
+        return NULL;
+    }
+
+    private function innermostIndex(): int
+    {
+        for ( $i = count( $this->frames ) - 1; $i >= 0; $i-- ) {
+
+            if ( $this->frames[ $i ][ 'kind' ] !== self::KIND_INTERPOLATION ) return $i;
+
+        }
+
+        return -1;
     }
 
     public function currentNamespace(): ?string
