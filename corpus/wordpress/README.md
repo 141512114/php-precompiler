@@ -57,3 +57,12 @@ FPM läuft als Daemon (`start.sh`), nicht als PID 1.
   4. **Startwarnungen von B** (vor dem ersten Request) sind nur erlaubt, wenn es `Can't preload unlinked class X` ist und X im Bericht unter `unlinked` steht. Alles andere ist ein Fehler.
   Exit 0 nur, wenn alles zutrifft. Ergebnisse unter `build/` (`preload-report.json`, `out-a`, `out-b`, `log-a.txt`, `log-b-start.txt`, `log-b-requests.txt`). Der Bericht wird mit Zählern ausgegeben (nicht mit den Dateilisten). Am Ende ist der Preload ausgeschaltet.
 - Reihenfolge: `up.sh` -> `setup.sh` -> `preload-e2e.sh`.
+
+## Statische Abdeckung (Konstantenauflösung)
+
+- `bash corpus/wordpress/coverage.sh`: misst, wie viele der aufgezeichneten Dateien der Include-Graph ab `site/index.php` findet, auf beiden Wegen der Konstantenauflösung:
+  1. `dump-constants.php` bootet WordPress per CLI für `GET /` und schreibt die echten Benutzerkonstanten nach `build/constants.json`. Namen, die nach Zugangsdaten aussehen (Passwort, Schlüssel, Salts, `DB_*`), lässt es weg.
+  2. `phppc coverage` statisch: Konstanten nur aus dem Code, in Ausführungsreihenfolge (`build/coverage-static.json`).
+  3. `phppc coverage --constants=build/constants.json`: Start mit den echten Werten (`build/coverage-runtime.json`).
+- Voraussetzung sind die Aufzeichnungen aus `preload-e2e.sh` in `build/recordings`. `coverage.sh` ändert daran nichts.
+- Der Bericht nennt gefunden (sicher/unsicher), fehlend, zusätzlich, die Quote, die häufigsten Lückengründe, die fehlenden Dateien nach Bereich, die Einstiegspunkte und die Annahmen der Analyse.

@@ -18,6 +18,7 @@ semantik-erhaltend ist; alles andere bleibt unangetastet.
 php bin/phppc analyze index.php                  # Include-Graph und Sicherheitsbewertung
 php bin/phppc compile index.php [ziel.php]       # Kompilieren (Ausgabe nach stdout oder Ziel)
 php bin/phppc preload <aufnahmen> <preload.php>  # OPcache-Preload-Datei aus Aufzeichnungen
+php bin/phppc coverage index.php <aufnahmen>     # Abdeckung des Graphen gegen Aufzeichnungen
 composer test                                    # Testsuite
 ```
 
@@ -28,6 +29,16 @@ oder „Include steht in einem bedingten Kontext".
 `__DIR__`, `__FILE__` und `__LINE__` werden vor der Analyse zu Literalen aufgelöst,
 statt eine Einbettung zu verhindern. Das Kompilat ist dadurch an seinen Entstehungsort
 gebunden; `Compiler::withoutMagicConstantResolution()` schaltet das ab.
+
+### Konstanten im Include-Pfad
+
+Pfade wie `ABSPATH . WPINC . '/load.php'` löst der Graph auf, indem er `define()` und
+`const` in Ausführungsreihenfolge mitführt. Jede solche Auflösung ist `sicher` (Wert
+eindeutig) oder `unsicher` mit Gründen, etwa einer zweiten, abweichenden Definition.
+Das dient nur der Analyse: Ein Include mit Konstante im Pfad wird nie eingebettet.
+`phppc coverage` misst, wie viele der aufgezeichneten Dateien der Graph findet, mit
+`--constants=<datei.json>` zum Vergleich auch ausgehend von den echten Werten nach dem
+Booten.
 
 ### Preloading
 
