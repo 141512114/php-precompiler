@@ -33,6 +33,17 @@ class InlineSafetyChecker
         $warnings = [];
         $problems = [];
 
+        // ---- 0. Benutzerkonstanten im Pfad: nie einbetten ----
+        // Die Konstantenauflösung dient nur der Analyse (Spec vom 29.11.2026).
+        // Ein Wert, der statisch eindeutig aussieht, kann zur Laufzeit trotzdem
+        // ein anderer sein — beim Einbetten wäre das ein stiller Fehler.
+
+        $constants = $include->getPathExpression()?->getConstantNames() ?? [];
+
+        if ( $constants !== [] ) {
+            return new SafetyReport( [ 'Pfad hängt von Konstante ' . implode( ', ', $constants ) . ' ab – wird nicht eingebettet.' ] );
+        }
+
         // ---- 1. Pfad muss statisch auswertbar sein ----
 
         if ( !$include->hasStaticPath() ) {
