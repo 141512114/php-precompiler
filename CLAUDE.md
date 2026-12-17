@@ -18,4 +18,4 @@ Precompilation und automatisches Caching für PHP-Webanwendungen (Praxisteil ein
 
 Konzept, Messergebnisse, Entscheidungen und bekannte Fallstricke liegen im Obsidian-Vault unter `Entwicklung/Projekte/php-precompiler/`, nicht in diesem Repo. Auf Nolans Mac lädt beim Sitzungsstart ein Hook den aktuellen Stand und die globalen Git-Regeln (Branches, Commits).
 
-**Cloud-Sitzung:** Dort fehlt der Hook. Liegt der Vault als Klon von `141512114/obsidian-vault` in der Sitzung, zuerst dessen `Entwicklung/_System/Regeln/Claude/claude-cloud.md` lesen und befolgen: Regeln und Projektstand selbst lesen, am Ende den Vault nachpflegen.
+**Cloud-Sitzung:** Dort fehlt der Hook. Zuerst den Vault-Klon suchen: `find / -maxdepth 6 -path '*/Entwicklung/_System/Regeln/Claude/claude-cloud.md' -not -path '/proc/*' 2>/dev/null`. Gibt es einen Treffer, diese Datei lesen und befolgen: Regeln und Projektstand selbst lesen, am Ende den Vault nachpflegen. Ohne Treffer gibt es keinen Vault in der Sitzung.
