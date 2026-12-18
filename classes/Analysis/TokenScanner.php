@@ -68,16 +68,14 @@ class TokenScanner
             T_ENDIF, T_ENDWHILE, T_ENDFOR, T_ENDFOREACH, T_ENDSWITCH, T_ENDDECLARE,
         ];
 
-    /** @var array<string, string> Bekannte Konstantenwerte für die Pfadauflösung. */
-    private array $knownConstants;
+    /** @var list<FileInclude|ConstantDefinition> Ereignisse außerhalb von Funktionen, in Reihenfolge. */
+    private array $events = [];
 
-    /**
-     * @param array<string, string> $knownConstants Konstantenname => Wert.
-     */
-    public function __construct( array $knownConstants = [] )
-    {
-        $this->knownConstants = $knownConstants;
-    }
+    /** @var array<string, list<FileInclude|ConstantDefinition>> */
+    private array $functionEvents = [];
+
+    /** @var list<FileInclude|ConstantDefinition> */
+    private array $orphanEvents = [];
 
     /**
      * Analysiert eine Datei.
@@ -109,6 +107,10 @@ class TokenScanner
 
         $includes = [];
 
+        $this->events         = [];
+        $this->functionEvents = [];
+        $this->orphanEvents   = [];
+
         for ( $i = 0, $count = count( $tokens ); $i < $count; $i++ ) {
 
             $token = $tokens[ $i ];
@@ -130,10 +132,18 @@ class TokenScanner
             // ---- Datei-Fakten sammeln ----
             $this->collectFacts( $tokens, $i, $state );
 
+            // ---- Konstanten-Definition ----
+            // Kein continue: Die Tokens der Definition laufen ganz normal durch
+            // die Struktur-Verfolgung.
+            $this->collectDefinitions( $tokens, $i, $state );
+
             // ---- Include gefunden ----
             if ( isset( self::INCLUDE_TOKENS[ $token->id ] ) ) {
 
-                $includes[] = $this->buildInclude( $tokens, $i, $state, $path );
+                $include    = $this->buildInclude( $tokens, $i, $state, $path );
+                $includes[] = $include;
+
+                $this->addEvent( $include, $state );
 
                 // Nach dem Include den Ausdruck überspringen, damit ein
                 // verschachteltes include nicht doppelt gezählt wird? Nein —
@@ -160,7 +170,10 @@ class TokenScanner
             endsInsidePhp:          $state->insidePhp,
             namespaces:             array_values( array_unique( $state->namespaces ) ),
             declaredSymbols:        array_values( array_unique( $state->declaredSymbols ) ),
-            hasHaltCompiler:        $state->hasHaltCompiler
+            hasHaltCompiler:        $state->hasHaltCompiler,
+            events:                 $this->events,
+            functionEvents:         $this->functionEvents,
+            orphanFunctionEvents:   $this->orphanEvents
         );
     }
 
@@ -181,7 +194,7 @@ class TokenScanner
         // Ausdruck bis zum Statement-Ende einsammeln
         [ $exprTokens, $endOffset ] = $this->collectExpressionTokens( $tokens, $i );
 
-        $pathExpression = PathExpression::fromTokens( $exprTokens, $this->knownConstants );
+        $pathExpression = PathExpression::fromTokens( $exprTokens );
 
         $context = new IncludeContext(
             $state->isInFunction(),
@@ -202,6 +215,269 @@ class TokenScanner
                 ->setFullMatch( $this->sliceText( $tokens, $i, $endOffset ) );
 
         return $include;
+    }
+
+    /**
+     * Ordnet ein Ereignis der Datei, einer Funktion oder den verwaisten
+     * Rümpfen (Methoden, Closures) zu.
+     */
+    private function addEvent( FileInclude|ConstantDefinition $event, ScannerState $state ): void
+    {
+        if ( !$state->isInFunction() ) {
+            $this->events[] = $event;
+            return;
+        }
+
+        $function = $state->currentFunctionName();
+
+        if ( $function === NULL ) {
+            $this->orphanEvents[] = $event;
+            return;
+        }
+
+        $this->functionEvents[ $function ][] = $event;
+    }
+
+    ####################################
+    # Konstanten-Definitionen
+    ####################################
+
+    /**
+     * Erkennt define( 'NAME', … ) und const NAME = …; am Token $i.
+     *
+     * @param PhpToken[] $tokens
+     */
+    private function collectDefinitions( array $tokens, int $i, ScannerState $state ): void
+    {
+        $token = $tokens[ $i ];
+
+        if ( $token->id === T_CONST ) {
+            $this->collectConst( $tokens, $i, $state );
+            return;
+        }
+
+        $isDefine = ( $token->id === T_STRING && strcasecmp( $token->text, 'define' ) === 0 )
+                    || ( $token->id === T_NAME_FULLY_QUALIFIED && strcasecmp( $token->text, '\\define' ) === 0 );
+
+        if ( !$isDefine ) return;
+
+        $previous = $this->previousSignificant( $tokens, $i );
+
+        // Methodenaufruf, statischer Aufruf, Deklaration: kein define()
+        if ( $previous !== NULL
+             && ( in_array( $previous->id, [ T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NEW, T_CONST ], TRUE ) ) ) {
+            return;
+        }
+
+        $arguments = $this->collectArguments( $tokens, $i );
+
+        if ( $arguments === NULL || count( $arguments ) < 2 ) return;
+
+        $nameTokens = array_values( array_filter( $arguments[ 0 ], static fn( PhpToken $t ) => !$t->isIgnorable() ) );
+
+        // Nur ein String-Literal als Name, sonst ist der Name dynamisch
+        if ( count( $nameTokens ) !== 1 || $nameTokens[ 0 ]->id !== T_CONSTANT_ENCAPSED_STRING ) return;
+
+        $name = ltrim( $this->unquote( $nameTokens[ 0 ]->text ), '\\' );
+
+        if ( $name === '' ) return;
+
+        $guarded = $state->currentGuard() === $name || $this->isGuardedByDefinedOr( $tokens, $i, $name );
+
+        $this->addEvent( $this->buildDefinition( $name, $arguments[ 1 ], $token, $state, $guarded ), $state );
+    }
+
+    /**
+     * const A = 1, B = 2; auf oberster Ebene oder im Namensraum.
+     *
+     * @param PhpToken[] $tokens
+     */
+    private function collectConst( array $tokens, int $i, ScannerState $state ): void
+    {
+        // Klassenkonstanten und use const sind keine Definitionen
+        if ( $state->isInClassBody() ) return;
+
+        $previous = $this->previousSignificant( $tokens, $i );
+
+        if ( $previous !== NULL && $previous->id === T_USE ) return;
+
+        $namespace = $state->currentNamespace();
+        $count     = count( $tokens );
+        $j         = $i + 1;
+
+        while ( $j < $count ) {
+
+            // Name
+            while ( $j < $count && $tokens[ $j ]->isIgnorable() ) $j++;
+
+            if ( $j >= $count || $tokens[ $j ]->id !== T_STRING ) return;
+
+            $nameToken = $tokens[ $j ];
+            $j++;
+
+            while ( $j < $count && $tokens[ $j ]->isIgnorable() ) $j++;
+
+            if ( $j >= $count || $tokens[ $j ]->text !== '=' ) return;
+
+            $j++;
+
+            // Ausdruck bis zum Komma oder Semikolon auf Klammertiefe 0
+            $value = [];
+            $depth = 0;
+
+            for ( ; $j < $count; $j++ ) {
+
+                $text = $tokens[ $j ]->text;
+
+                if ( $text === '(' || $text === '[' ) $depth++;
+                if ( $text === ')' || $text === ']' ) $depth--;
+
+                if ( $depth === 0 && ( $text === ',' || $text === ';' || $tokens[ $j ]->id === T_CLOSE_TAG ) ) break;
+
+                $value[] = $tokens[ $j ];
+
+            }
+
+            $name = $namespace !== NULL ? "$namespace\\{$nameToken->text}" : $nameToken->text;
+
+            $this->addEvent( $this->buildDefinition( $name, $value, $nameToken, $state, FALSE ), $state );
+
+            if ( $j >= $count || $tokens[ $j ]->text !== ',' ) return;
+
+            $j++;
+
+        }
+    }
+
+    /**
+     * @param PhpToken[] $valueTokens
+     */
+    private function buildDefinition( string $name, array $valueTokens, PhpToken $at, ScannerState $state, bool $guarded ): ConstantDefinition
+    {
+        $expression = PathExpression::fromTokens( $valueTokens );
+
+        return new ConstantDefinition(
+            name:         $name,
+            value:        $expression->isStatic() ? $expression : NULL,
+            position:     $at->pos,
+            line:         $at->line,
+            guarded:      $guarded,
+            conditional:  $guarded ? $state->isInConditionalBeyondGuard() : $state->isInConditional(),
+            inFunction:   $state->isInFunction(),
+            functionName: $state->currentFunctionName(),
+            namespace:    $state->currentNamespace()
+        );
+    }
+
+    /**
+     * Steht vor define() ein defined( 'NAME' ) || bzw. defined( 'NAME' ) or?
+     *
+     * @param PhpToken[] $tokens
+     */
+    private function isGuardedByDefinedOr( array $tokens, int $i, string $name ): bool
+    {
+        $expected = [ [ T_BOOLEAN_OR, T_LOGICAL_OR ], ')', T_CONSTANT_ENCAPSED_STRING, '(', 'defined' ];
+        $j        = $i;
+
+        foreach ( $expected as $slot ) {
+
+            $token = $this->previousSignificant( $tokens, $j, $j );
+
+            if ( $token === NULL ) return FALSE;
+
+            $ok = match ( TRUE ) {
+                is_array( $slot )                       => in_array( $token->id, $slot, TRUE ),
+                $slot === T_CONSTANT_ENCAPSED_STRING    => $token->id === $slot && ltrim( $this->unquote( $token->text ), '\\' ) === $name,
+                $slot === 'defined'                     => strcasecmp( ltrim( $token->text, '\\' ), 'defined' ) === 0,
+                default                                 => $token->text === $slot,
+            };
+
+            if ( !$ok ) return FALSE;
+
+        }
+
+        return TRUE;
+    }
+
+    /**
+     * Die Argumente eines Aufrufs ab dem Namen an Position $i, getrennt an
+     * Kommas auf oberster Ebene. NULL, wenn keine Klammer folgt.
+     *
+     * @param PhpToken[] $tokens
+     *
+     * @return list<list<PhpToken>>|null
+     */
+    private function collectArguments( array $tokens, int $i ): ?array
+    {
+        $count = count( $tokens );
+        $j     = $i + 1;
+
+        while ( $j < $count && $tokens[ $j ]->isIgnorable() ) $j++;
+
+        if ( $j >= $count || $tokens[ $j ]->text !== '(' ) return NULL;
+
+        $arguments = [ [] ];
+        $depth     = 0;
+
+        for ( $j++; $j < $count; $j++ ) {
+
+            $text = $tokens[ $j ]->text;
+
+            if ( $text === '(' || $text === '[' || $text === '{' ) $depth++;
+
+            if ( $text === ')' || $text === ']' || $text === '}' ) {
+
+                if ( $depth === 0 ) return $arguments;
+
+                $depth--;
+
+            }
+
+            if ( $depth === 0 && $text === ',' ) {
+                $arguments[] = [];
+                continue;
+            }
+
+            $arguments[ count( $arguments ) - 1 ][] = $tokens[ $j ];
+
+        }
+
+        return NULL;
+    }
+
+    /**
+     * Das nächste bedeutungstragende Token vor Position $i.
+     *
+     * @param PhpToken[] $tokens
+     * @param int|null   $foundAt Wird mit dem Index des Treffers befüllt.
+     * @param-out int    $foundAt
+     */
+    private function previousSignificant( array $tokens, int $i, ?int &$foundAt = NULL ): ?PhpToken
+    {
+        for ( $j = $i - 1; $j >= 0; $j-- ) {
+
+            if ( !$tokens[ $j ]->isIgnorable() ) {
+                $foundAt = $j;
+                return $tokens[ $j ];
+            }
+
+        }
+
+        $foundAt = -1;
+
+        return NULL;
+    }
+
+    /**
+     * Entfernt die Anführungszeichen eines String-Literals.
+     */
+    private function unquote( string $literal ): string
+    {
+        $inner = substr( $literal, 1, -1 );
+
+        return $literal[ 0 ] === "'"
+            ? str_replace( [ '\\\\', "\\'" ], [ '\\', "'" ], $inner )
+            : stripcslashes( $inner );
     }
 
     /**
@@ -416,6 +692,33 @@ class TokenScanner
         return '';
     }
 
+    /**
+     * Liest NAME aus einem Kopf der Form ( ! defined( 'NAME' ) ).
+     *
+     * @param PhpToken[] $tokens
+     * @param int        $i Index von if/elseif.
+     */
+    private function matchNotDefinedHeader( array $tokens, int $i ): ?string
+    {
+        $significant = [];
+
+        for ( $j = $i + 1, $count = count( $tokens ); $j < $count && count( $significant ) < 7; $j++ ) {
+
+            if ( !$tokens[ $j ]->isIgnorable() ) $significant[] = $tokens[ $j ];
+
+        }
+
+        if ( count( $significant ) < 7 ) return NULL;
+
+        [ $open, $not, $defined, $open2, $literal, $close2, $close ] = $significant;
+
+        if ( $open->text !== '(' || $not->text !== '!' || $open2->text !== '(' || $close2->text !== ')' || $close->text !== ')' ) return NULL;
+
+        if ( strcasecmp( ltrim( $defined->text, '\\' ), 'defined' ) !== 0 || $literal->id !== T_CONSTANT_ENCAPSED_STRING ) return NULL;
+
+        return ltrim( $this->unquote( $literal->text ), '\\' );
+    }
+
     ####################################
     # Struktur-Verfolgung
     ####################################
@@ -446,7 +749,20 @@ class TokenScanner
         // ---- Konstrukte anmelden ----
 
         if ( $token->id === T_FUNCTION || $token->id === T_FN ) {
+
+            // Name nur für benannte Funktionen auf oberster Ebene, nicht für
+            // Methoden und Closures
+            $name = $token->id === T_FUNCTION && !$state->isInFunction() && !$state->isInClassBody()
+                ? $this->readNextName( $tokens, $i + 1 )
+                : '';
+
             $state->beginPending( ScannerState::KIND_FUNCTION, TRUE, $token->id === T_FN );
+
+            if ( $name !== '' ) {
+                $namespace          = $state->currentNamespace();
+                $state->pendingName = strtolower( $namespace !== NULL ? "$namespace\\$name" : $name );
+            }
+
             $state->markStatementContent();
             return;
         }
@@ -459,6 +775,11 @@ class TokenScanner
 
         if ( in_array( $token->id, self::CONDITIONAL_WITH_HEADER, TRUE ) ) {
             $state->beginPending( ScannerState::KIND_CONDITIONAL, TRUE );
+
+            if ( $token->id === T_IF || $token->id === T_ELSEIF ) {
+                $state->pendingGuard = $this->matchNotDefinedHeader( $tokens, $i );
+            }
+
             $state->resetStatement();
             return;
         }

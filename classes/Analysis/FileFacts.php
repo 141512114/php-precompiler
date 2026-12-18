@@ -30,10 +30,22 @@ class FileFacts
     /** @var string[] Voll qualifizierte Namen deklarierter Klassen/Funktionen/Konstanten. */
     private array $declaredSymbols;
 
+    /** @var list<FileInclude|ConstantDefinition> */
+    private array $events;
+
+    /** @var array<string, list<FileInclude|ConstantDefinition>> */
+    private array $functionEvents;
+
+    /** @var list<FileInclude|ConstantDefinition> */
+    private array $orphanFunctionEvents;
+
     /**
      * @param FileInclude[] $includes
      * @param string[]      $namespaces
      * @param string[]      $declaredSymbols
+     * @param list<FileInclude|ConstantDefinition>                $events
+     * @param array<string, list<FileInclude|ConstantDefinition>> $functionEvents
+     * @param list<FileInclude|ConstantDefinition>                $orphanFunctionEvents
      */
     public function __construct(
         string $path,
@@ -45,8 +57,14 @@ class FileFacts
         bool   $endsInsidePhp,
         array  $namespaces,
         array  $declaredSymbols,
-        bool   $hasHaltCompiler = FALSE
+        bool   $hasHaltCompiler = FALSE,
+        array  $events = [],
+        array  $functionEvents = [],
+        array  $orphanFunctionEvents = []
     ) {
+        $this->events               = $events;
+        $this->functionEvents       = $functionEvents;
+        $this->orphanFunctionEvents = $orphanFunctionEvents;
         $this->hasHaltCompiler = $hasHaltCompiler;
         $this->path                   = $path;
         $this->includes               = $includes;
@@ -72,6 +90,54 @@ class FileFacts
     public function getIncludes(): array
     {
         return $this->includes;
+    }
+
+    /**
+     * Includes und Konstanten-Definitionen außerhalb von Funktions-, Methoden-
+     * und Closure-Rümpfen, in der Reihenfolge des Quelltexts. Das ist die
+     * Reihenfolge, in der PHP sie beim Einbinden der Datei ausführt.
+     *
+     * @return list<FileInclude|ConstantDefinition>
+     */
+    public function getEvents(): array
+    {
+        return $this->events;
+    }
+
+    /**
+     * Ereignisse in Rümpfen benannter Funktionen auf oberster Ebene.
+     *
+     * @return array<string, list<FileInclude|ConstantDefinition>> Funktionsname (klein, vollqualifiziert) => Ereignisse
+     */
+    public function getFunctionEvents(): array
+    {
+        return $this->functionEvents;
+    }
+
+    /**
+     * Ereignisse in Methoden und Closures.
+     *
+     * @return list<FileInclude|ConstantDefinition>
+     */
+    public function getOrphanFunctionEvents(): array
+    {
+        return $this->orphanFunctionEvents;
+    }
+
+    /**
+     * Alle Ereignisse in irgendeinem Funktionsrumpf.
+     *
+     * @return list<FileInclude|ConstantDefinition>
+     */
+    public function getAllFunctionEvents(): array
+    {
+        $all = $this->orphanFunctionEvents;
+
+        foreach ( $this->functionEvents as $events ) {
+            array_push( $all, ...$events );
+        }
+
+        return $all;
     }
 
     /**

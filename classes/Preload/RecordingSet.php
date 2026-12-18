@@ -20,6 +20,9 @@ final class RecordingSet
 
     private int $requestCount = 0;
 
+    /** @var array<string, int> Aufgezeichnete URI => Anzahl der Requests. */
+    private array $uris = [];
+
     private int $brokenLines = 0;
 
     private function __construct()
@@ -81,6 +84,9 @@ final class RecordingSet
 
                 $set->requestCount++;
 
+                $uri               = is_string( $entry[ 'uri' ] ?? NULL ) ? $entry[ 'uri' ] : '(ohne URI)';
+                $set->uris[ $uri ] = ( $set->uris[ $uri ] ?? 0 ) + 1;
+
                 foreach ( $entry[ 'files' ] as $file ) {
 
                     if ( !is_string( $file ) ) continue;
@@ -128,6 +134,16 @@ final class RecordingSet
     public function missing(): array
     {
         return $this->missing;
+    }
+
+    /**
+     * Die Einstiegspunkte der Aufzeichnungen.
+     *
+     * @return array<string, int> URI => Anzahl der Requests, in Reihenfolge des ersten Auftretens.
+     */
+    public function uris(): array
+    {
+        return $this->uris;
     }
 
     public function requestCount(): int
