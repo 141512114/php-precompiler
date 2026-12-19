@@ -498,3 +498,6 @@ foreach ( [ [], [ 'page' => '3' ], [ 'page' => '7' ], [ 'page' => [ '1' ] ] ] as
     $label = (string) json_encode( $get );
     check( "list.php $label: Kompilat wie Quelle (kalt, warm)", fcExec( $listRoot, $get ) === fcExec( $listOut, $get ) && fcExec( $listRoot, $get ) === fcExec( $listOut, $get ) );
 }
+
+// Temporäre Projekte wieder entfernen
+exec( 'rm -rf ' . escapeshellarg( $ffBase ) );
