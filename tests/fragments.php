@@ -170,3 +170,43 @@ $nestedRoot = fragFixture( 'cNestedDyn', [
 ] );
 $v = verdictAt( $nestedRoot );
 check( 'Bindet Dynamisches ein → include', $v->getReason()?->getCategory() === 'include' && str_ends_with( $v->getReason()->getDetail(), 'q.php' ), reasonOf( $v ) );
+
+echo "\n\033[1mFragment – Seite und Außenwirkung\033[0m\n";
+
+$v = verdictAt( fragFixture( 'bExtract', [ 'root.php' => "<?php extract( [] ); require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
+check( 'extract() auf der Seite sperrt Fragmente', reasonOf( $v ) === 'seite-scope: extract', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'bDynInclude', [ 'root.php' => "<?php require __DIR__ . '/p.php'; require \$x;\n", 'p.php' => $p ] ), 0 );
+check( 'Nicht aufgelöster Include sperrt Fragmente', reasonOf( $v ) === 'seite-scope: include', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'bVarVar', [ 'root.php' => "<?php require __DIR__ . '/p.php'; require __DIR__ . '/o.php';\n", 'p.php' => $p, 'o.php' => "<?php \$n = 'a'; echo \$\$n;\n" ] ), 0 );
+check( 'Variable Variable sperrt Fragmente', reasonOf( $v ) === 'seite-scope: $$', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'bVarFunc', [ 'root.php' => "<?php require __DIR__ . '/p.php'; \$f = 'trim'; \$f( 'x' );\n", 'p.php' => $p ] ), 0 );
+check( 'Variabler Funktionsaufruf sperrt Fragmente', reasonOf( $v ) === 'seite-scope: $f()', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'bLocale', [ 'root.php' => "<?php setlocale( LC_ALL, 'de_DE' ); require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
+check( 'setlocale() sperrt Fragmente', reasonOf( $v ) === 'seite-umgebung: setlocale', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'dLeak', [
+    'root.php' => "<?php require __DIR__ . '/p.php'; echo \$item;\n",
+    'p.php'    => "<?php foreach ( [ 1 ] as \$item ): ?><?= \$item; ?><?php endforeach; ?>\n",
+] ), 0 );
+check( 'Variable des Fragments wird außen gelesen', reasonOf( $v ) === 'aussenwirkung: $item', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'dInner', [
+    'root.php' => "<?php require __DIR__ . '/p.php';\n",
+    'p.php'    => "<?php \$v = 1; echo \$v; require __DIR__ . '/q.php';\n",
+    'q.php'    => "<?php \$v = 2; echo \$v;\n",
+] ), 0 );
+check( 'Gleiche Variable innerhalb desselben Fragments ist keine Außenwirkung', $v->isFragment(), reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'dOrder', [
+    'root.php' => "<?php require __DIR__ . '/p.php'; require __DIR__ . '/o.php';\n",
+    'p.php'    => "<?php foreach ( \$rows as \$row ) echo 1;\n",
+    'o.php'    => "<?php \$row = 1;\n",
+] ), 0 );
+check( 'Regel C vor Regel D', reasonOf( $v ) === 'variable: $rows', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'abOrder', [ 'root.php' => "<?php define( 'D', __DIR__ ); extract( [] ); require D . '/p.php';\n", 'p.php' => $p ] ), 0 );
+check( 'Regel A vor Regel B', reasonOf( $v ) === 'pfad', reasonOf( $v ) );

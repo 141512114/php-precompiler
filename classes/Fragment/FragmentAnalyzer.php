@@ -46,6 +46,21 @@ final class FragmentAnalyzer
     /** Ein-Zeichen-Tokens, die erlaubt sind. Klammern, ';' und ':' behandelt der Durchlauf selbst. */
     private const PLAIN_CHARS = [ ',', '.', '[', ']', '?', '+', '-', '*', '/', '%', '!', '<', '>', '"', '|', '^', '~' ];
 
+    /** Funktionen, die den Scope unterlaufen (Regel B). */
+    private const SCOPE_FUNCTIONS = [ 'extract', 'compact', 'get_defined_vars', 'call_user_func', 'call_user_func_array' ];
+
+    /** Funktionen, die die Umgebung ändern (Regel B). */
+    private const ENVIRONMENT_FUNCTIONS = [
+        'setlocale', 'ini_set', 'ini_alter', 'ini_restore', 'mb_internal_encoding', 'error_reporting',
+        'set_error_handler', 'set_exception_handler',
+    ];
+
+    /** Ergebnis von Regel B, einmal je Analyzer berechnet. */
+    private FragmentReason|false|null $pageReason = NULL;
+
+    /** @var array<string, list<\PhpToken>> Tokens je Datei, ohne Leerraum und Kommentare. */
+    private array $tokenCache = [];
+
     /** @var array<string, true>|null Eingebaute Konstanten dieses PHP, für die Unterscheidung von Benutzerkonstanten. */
     private ?array $internalConstants = NULL;
 
@@ -55,10 +70,18 @@ final class FragmentAnalyzer
 
         if ( $site instanceof FragmentReason ) return FragmentVerdict::dynamic( $site );
 
+        $page = $this->checkPage();
+
+        if ( $page instanceof FragmentReason ) return FragmentVerdict::dynamic( $page );
+
         $visiting = [];
         $content  = $this->checkContent( $site, $visiting );
 
         if ( $content instanceof FragmentReason ) return FragmentVerdict::dynamic( $content );
+
+        $leak = $this->checkSideEffects( $content[ 'files' ], $content[ 'assigned' ] );
+
+        if ( $leak instanceof FragmentReason ) return FragmentVerdict::dynamic( $leak );
 
         return FragmentVerdict::fragment( $site, $content[ 'files' ], $content[ 'keys' ], $content[ 'constants' ] );
     }
@@ -130,10 +153,7 @@ final class FragmentAnalyzer
 
         foreach ( $prepared->getFacts()->getIncludes() as $include ) $includesAt[ $include->getStart() ] = $include;
 
-        $tokens = array_values( array_filter(
-            \PhpToken::tokenize( $prepared->getSource() ),
-            static fn( \PhpToken $t ) => !$t->is( [ T_WHITESPACE, T_COMMENT, T_DOC_COMMENT ] )
-        ) );
+        $tokens = $this->tokens( $path );
 
         $files     = [ $path ];
         $keys      = [];
@@ -421,5 +441,163 @@ final class FragmentAnalyzer
         }
 
         return isset( $this->internalConstants[ $name ] );
+    }
+
+    ####################################
+    # B. Seite
+    ####################################
+
+    /**
+     * Regel B: Konstrukte irgendwo im Graphen, die Namensregel oder ini-Annahme unterlaufen.
+     */
+    private function checkPage(): ?FragmentReason
+    {
+        if ( $this->pageReason === NULL ) {
+
+            $this->pageReason = FALSE;
+
+            foreach ( $this->graph->getAllIncludes() as $includes ) {
+
+                foreach ( $includes as $include ) {
+
+                    if ( $this->graph->resolveTarget( $include ) === NULL ) {
+                        return $this->pageReason = new FragmentReason( FragmentReason::SEITE_SCOPE, 'include' );
+                    }
+
+                }
+
+            }
+
+            foreach ( $this->graph->getFiles() as $path ) {
+
+                $reason = $this->scanPageFile( $path );
+
+                if ( $reason !== NULL ) return $this->pageReason = $reason;
+
+            }
+
+        }
+
+        return $this->pageReason === FALSE ? NULL : $this->pageReason;
+    }
+
+    private function scanPageFile( string $path ): ?FragmentReason
+    {
+        $tokens = $this->tokens( $path );
+
+        foreach ( $tokens as $i => $token ) {
+
+            $next     = $tokens[ $i + 1 ] ?? NULL;
+            $previous = $tokens[ $i - 1 ] ?? NULL;
+
+            if ( $token->is( T_EVAL ) ) return new FragmentReason( FragmentReason::SEITE_SCOPE, 'eval' );
+
+            if ( $token->text === '$' && $next !== NULL && ( $next->is( T_VARIABLE ) || $next->text === '{' ) ) {
+                return new FragmentReason( FragmentReason::SEITE_SCOPE, '$$' );
+            }
+
+            if ( $token->is( T_VARIABLE ) ) {
+
+                if ( $token->text === '$GLOBALS' ) return new FragmentReason( FragmentReason::SEITE_SCOPE, '$GLOBALS' );
+                if ( $next?->text === '(' ) return new FragmentReason( FragmentReason::SEITE_SCOPE, $token->text . '()' );
+
+                continue;
+
+            }
+
+            if ( !$token->is( [ T_STRING, T_NAME_FULLY_QUALIFIED ] ) || $next?->text !== '(' ) continue;
+
+            if ( $previous !== NULL && $previous->is( [ T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION ] ) ) continue;
+
+            $name = strtolower( ltrim( $token->text, '\\' ) );
+
+            if ( in_array( $name, self::SCOPE_FUNCTIONS, TRUE ) ) return new FragmentReason( FragmentReason::SEITE_SCOPE, $name );
+
+            if ( $name === 'parse_str' && $this->argumentCount( $tokens, $i + 1 ) < 2 ) {
+                return new FragmentReason( FragmentReason::SEITE_SCOPE, $name );
+            }
+
+            if ( in_array( $name, self::ENVIRONMENT_FUNCTIONS, TRUE ) ) return new FragmentReason( FragmentReason::SEITE_UMGEBUNG, $name );
+
+        }
+
+        return NULL;
+    }
+
+    /**
+     * Zahl der Argumente eines Aufrufs, dessen '(' bei $open steht.
+     *
+     * @param list<\PhpToken> $tokens
+     */
+    private function argumentCount( array $tokens, int $open ): int
+    {
+        $depth = 0;
+        $args  = 0;
+
+        for ( $i = $open, $n = count( $tokens ); $i < $n; $i++ ) {
+
+            $text = $tokens[ $i ]->text;
+
+            if ( $text === '(' || $text === '[' ) { $depth++; continue; }
+            if ( $text === ')' || $text === ']' ) { $depth--; if ( $depth === 0 ) break; continue; }
+
+            if ( $depth === 1 && $args === 0 ) $args = 1;
+            if ( $depth === 1 && $text === ',' ) $args++;
+
+        }
+
+        return $args;
+    }
+
+    ####################################
+    # D. Wirkung nach außen
+    ####################################
+
+    /**
+     * Regel D: Keine im Fragment zugewiesene Variable kommt in einer anderen Datei vor.
+     *
+     * @param list<string> $files    Dateien des Fragments.
+     * @param list<string> $assigned Im Fragment zugewiesene Variablen.
+     */
+    private function checkSideEffects( array $files, array $assigned ): ?FragmentReason
+    {
+        if ( $assigned === [] ) return NULL;
+
+        foreach ( $this->graph->getFiles() as $path ) {
+
+            if ( in_array( $path, $files, TRUE ) ) continue;
+
+            foreach ( $this->tokens( $path ) as $token ) {
+
+                if ( $token->is( T_VARIABLE ) && in_array( $token->text, $assigned, TRUE ) ) {
+                    return new FragmentReason( FragmentReason::AUSSENWIRKUNG, $token->text );
+                }
+
+            }
+
+        }
+
+        return NULL;
+    }
+
+    /**
+     * Tokens des aufbereiteten Quelltexts ohne Leerraum und Kommentare.
+     *
+     * @return list<\PhpToken>
+     */
+    private function tokens( string $path ): array
+    {
+        if ( !isset( $this->tokenCache[ $path ] ) ) {
+
+            $source = $this->graph->getSource( $path )?->getSource() ?? '';
+
+            $this->tokenCache[ $path ] = array_values( array_filter(
+                \PhpToken::tokenize( $source ),
+                static fn( \PhpToken $t ) => !$t->is( [ T_WHITESPACE, T_COMMENT, T_DOC_COMMENT ] )
+            ) );
+
+        }
+
+        return $this->tokenCache[ $path ];
     }
 }
