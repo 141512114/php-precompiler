@@ -210,3 +210,99 @@ check( 'Regel C vor Regel D', reasonOf( $v ) === 'variable: $rows', reasonOf( $v
 
 $v = verdictAt( fragFixture( 'abOrder', [ 'root.php' => "<?php define( 'D', __DIR__ ); extract( [] ); require D . '/p.php';\n", 'p.php' => $p ] ), 0 );
 check( 'Regel A vor Regel B', reasonOf( $v ) === 'pfad', reasonOf( $v ) );
+
+echo "\n\033[1mFragmentCache\033[0m\n";
+
+/**
+ * Führt PHP-Code in einem frischen Prozess aus, mit geladener Klasse FragmentCache.
+ *
+ * @return array{out: string, err: string}
+ */
+function fcRun( string $code ): array
+{
+    global $ffBase;
+
+    if ( !is_dir( $ffBase ) ) mkdir( $ffBase, 0777, TRUE );
+
+    $script = $ffBase . '/fc-' . md5( $code ) . '.php';
+    $class  = var_export( dirname( __DIR__ ) . '/classes/Fragment/FragmentCache.php', TRUE );
+
+    file_put_contents( $script, "<?php\nrequire $class;\nuse General\\Fragment\\FragmentCache;\n" . $code );
+
+    $process = proc_open( [ PHP_BINARY, '-d', 'display_errors=stderr', '-d', 'log_errors=0', '-d', 'error_reporting=-1', $script ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
+
+    if ( !is_resource( $process ) ) return [ 'out' => '', 'err' => 'proc_open' ];
+
+    $out = (string) stream_get_contents( $pipes[ 1 ] );
+    $err = (string) stream_get_contents( $pipes[ 2 ] );
+
+    fclose( $pipes[ 1 ] );
+    fclose( $pipes[ 2 ] );
+    proc_close( $process );
+
+    return [ 'out' => $out, 'err' => $err ];
+}
+
+/**
+ * Leeres Cache-Verzeichnis für einen Fall.
+ */
+function fcDir( string $name ): string
+{
+    global $ffBase;
+
+    $dir = $ffBase . '/fc-cache-' . $name;
+
+    if ( !is_dir( $dir ) ) mkdir( $dir, 0777, TRUE );
+
+    return $dir;
+}
+
+/**
+ * Dateien im Cache-Verzeichnis.
+ *
+ * @return list<string>
+ */
+function fcFiles( string $dir ): array
+{
+    return array_values( array_diff( scandir( $dir ) ?: [], [ '.', '..' ] ) );
+}
+
+$dir = fcDir( 'keys' );
+foreach ( [ '[]', "[ 'page' => '' ]", "[ 'page' => '1' ]", "[ 'page' => [ '1' ] ]" ] as $get ) {
+    fcRun( "\$_GET = $get;\nFragmentCache::render( 'id', [ 'page' ], [], " . var_export( $dir, TRUE ) . ", static function () { echo 'x'; } );\n" );
+}
+check( 'Fehlend, leer, Wert und Array ergeben vier Schlüssel', count( fcFiles( $dir ) ) === 4, implode( ',', fcFiles( $dir ) ) );
+
+$dir = fcDir( 'undef' );
+$r   = fcRun( "FragmentCache::render( 'id', [], [ 'NICHT_DA' ], " . var_export( $dir, TRUE ) . ", static function () { echo 'lief'; } );\n" );
+check( 'Undefinierte Konstante: Closure läuft, nichts gespeichert', $r[ 'out' ] === 'lief' && fcFiles( $dir ) === [], (string) json_encode( $r ) . implode( ',', fcFiles( $dir ) ) );
+
+$dir = fcDir( 'twice' );
+$r   = fcRun( "define( 'K', 'k' );\n\$n = 0;\n\$f = static function () use ( &\$n ) { \$n++; echo 'a<b>'; };\nFragmentCache::render( 'id', [], [ 'K' ], " . var_export( $dir, TRUE ) . ", \$f );\nFragmentCache::render( 'id', [], [ 'K' ], " . var_export( $dir, TRUE ) . ", \$f );\necho \"|\$n\";\n" );
+check( 'Zweiter Aufruf trifft den Cache', $r[ 'out' ] === 'a<b>a<b>|1' && count( fcFiles( $dir ) ) === 1, (string) json_encode( $r ) );
+
+$dir = fcDir( 'throw' );
+$r   = fcRun( "try { FragmentCache::render( 'id', [], [], " . var_export( $dir, TRUE ) . ", static function () { echo 'vor'; throw new RuntimeException( 'weg' ); } ); } catch ( RuntimeException \$e ) { echo '|' . \$e->getMessage(); }\n" );
+check( 'Ausnahme: Ausgabe bis zum Wurf, Ausnahme kommt an, nichts gespeichert', $r[ 'out' ] === 'vor|weg' && fcFiles( $dir ) === [], (string) json_encode( $r ) );
+
+$dir = fcDir( 'warn' );
+$r   = fcRun( "FragmentCache::render( 'id', [], [], " . var_export( $dir, TRUE ) . ", static function () { echo 'a'; echo \$undefiniert; echo 'b'; } );\n" );
+check( 'Warnung: Ausgabe samt Warnung, nichts gespeichert', $r[ 'out' ] === 'ab' && str_contains( $r[ 'err' ], 'undefiniert' ) && fcFiles( $dir ) === [], (string) json_encode( $r ) );
+
+$r = fcRun( "FragmentCache::render( 'id', [], [], '/gibt/es/nicht', static function () { echo 'ok'; } );\n" );
+check( 'Fehlendes Verzeichnis: Ausgabe ohne Warnung', $r === [ 'out' => 'ok', 'err' => '' ], (string) json_encode( $r ) );
+
+$dir = fcDir( 'readonly' );
+chmod( $dir, 0555 );
+$r = fcRun( "FragmentCache::render( 'id', [], [], " . var_export( $dir, TRUE ) . ", static function () { echo 'ok'; } );\n" );
+// Als root greift der Schreibschutz nicht (Cloud), dort zählt nur die Ausgabe.
+$root = function_exists( 'posix_getuid' ) && posix_getuid() === 0;
+check( 'Schreibgeschütztes Verzeichnis: Ausgabe ohne Warnung, nichts gespeichert', $r === [ 'out' => 'ok', 'err' => '' ] && ( $root || fcFiles( $dir ) === [] ), (string) json_encode( $r ) );
+chmod( $dir, 0777 );
+
+$dir = fcDir( 'tmp' );
+fcRun( "FragmentCache::render( 'id', [], [], " . var_export( $dir, TRUE ) . ", static function () { echo 'alt'; } );\n" );
+$files = fcFiles( $dir );
+foreach ( $files as $file ) rename( "$dir/$file", "$dir/$file.tmp123" );
+$r = fcRun( "FragmentCache::render( 'id', [], [], " . var_export( $dir, TRUE ) . ", static function () { echo 'neu'; } );\n" );
+check( 'Liegen gebliebene temp-Datei ist kein Treffer', count( $files ) === 1 && $r[ 'out' ] === 'neu', (string) json_encode( $r ) );
