@@ -9,6 +9,9 @@
 
 use General\Analysis\IncludeGraph;
 use General\File\Include\FileInclude;
+use General\Compile\Compiler;
+use General\Compile\CompileResult;
+use General\Compile\CompileStatus;
 use General\Fragment\FragmentAnalyzer;
 use General\Fragment\FragmentReason;
 use General\Fragment\FragmentVerdict;
@@ -306,3 +309,136 @@ $files = fcFiles( $dir );
 foreach ( $files as $file ) rename( "$dir/$file", "$dir/$file.tmp123" );
 $r = fcRun( "FragmentCache::render( 'id', [], [], " . var_export( $dir, TRUE ) . ", static function () { echo 'neu'; } );\n" );
 check( 'Liegen gebliebene temp-Datei ist kein Treffer', count( $files ) === 1 && $r[ 'out' ] === 'neu', (string) json_encode( $r ) );
+
+echo "\n\033[1mFragment – Compiler\033[0m\n";
+
+/**
+ * Kompiliert eine Wurzel mit Fragment-Cache und schreibt das Kompilat daneben.
+ */
+function fcCompile( string $root, string $cacheDir ): string
+{
+    $result = ( new Compiler() )->withFragments( $cacheDir )->compile( $root );
+    $target = dirname( $root ) . '/' . basename( $root, '.php' ) . '.compiled.php';
+
+    file_put_contents( $target, $result->getContent() );
+
+    return $target;
+}
+
+/**
+ * Führt eine Datei mit $_GET in einem eigenen Prozess aus, stdout und stderr zusammen.
+ *
+ * @param array<string, mixed> $get
+ */
+function fcExec( string $file, array $get ): string
+{
+    $process = proc_open(
+        [ PHP_BINARY, '-d', 'display_errors=stderr', '-d', 'log_errors=0', '-d', 'error_reporting=-1', __DIR__ . '/fixtures/fragments/run.php', $file, (string) json_encode( (object) $get ) ],
+        [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ],
+        $pipes
+    );
+
+    if ( !is_resource( $process ) ) return 'proc_open';
+
+    $out = (string) stream_get_contents( $pipes[ 1 ] );
+    $err = (string) stream_get_contents( $pipes[ 2 ] );
+
+    fclose( $pipes[ 1 ] );
+    fclose( $pipes[ 2 ] );
+    proc_close( $process );
+
+    // Pfad des Kompilats an den der Quelle angleichen, Ausnahmen nur bis zum Stack trace
+    $text = str_replace( '.compiled.php', '.php', $out . "\n--stderr--\n" . $err );
+    $cut  = strpos( $text, 'Stack trace:' );
+
+    return $cut === FALSE ? $text : substr( $text, 0, $cut );
+}
+
+/**
+ * Vergleicht Quelle und Kompilat (kalt und warm) für eine Reihe von $_GET-Werten.
+ *
+ * @param list<array<string, mixed>> $gets
+ */
+function fcDifferential( string $name, string $root, string $compiled, array $gets ): void
+{
+    foreach ( $gets as $get ) {
+
+        $label    = (string) json_encode( $get );
+        $source   = fcExec( $root, $get );
+        $cold     = fcExec( $compiled, $get );
+        $warm     = fcExec( $compiled, $get );
+
+        check( "$name $label kalt identisch", $source === $cold, "\n      quelle: " . var_export( $source, TRUE ) . "\n      kompilat: " . var_export( $cold, TRUE ) );
+        check( "$name $label warm identisch", $source === $warm, "\n      quelle: " . var_export( $source, TRUE ) . "\n      kompilat: " . var_export( $warm, TRUE ) );
+
+    }
+}
+
+$root = fragFixture( 'cDiff', [
+    'root.php'    => "<?php define( 'TITLE', 'Liste' );\nrequire __DIR__ . '/header.php';\nrequire __DIR__ . '/table.php';\nrequire __DIR__ . '/dynamic.php';\nrequire __DIR__ . '/badge.php';\nrequire __DIR__ . '/badge.php';\nrequire __DIR__ . '/outer.php';\necho \"ende\\n\";\n",
+    'header.php'  => "<h1><?= TITLE ?></h1>\n",
+    'table.php'   => "<?php foreach ( [ 1, 2 ] as \$i ): ?><td><?= \$i ?>/<?= \$_GET['page'] ?></td><?php endforeach; ?>\n",
+    'dynamic.php' => "<p><?= \$_SERVER['REQUEST_METHOD'] ?></p>\n",
+    'badge.php'   => "<b>*</b>\n",
+    'outer.php'   => "<div><?php require __DIR__ . '/inner.php'; ?></div>\n",
+    'inner.php'   => "<i><?= \$_GET['q'] ?></i>\n",
+] );
+
+$dir    = fcDir( 'cDiff' );
+$result = ( new Compiler() )->withFragments( $dir )->compile( $root );
+check( 'Header, Tabelle, Badge (zweimal) und äußeres Fragment ersetzt', count( $result->getFragments() ) === 5, (string) count( $result->getFragments() ) );
+check( 'Fragmente setzen den Status auf kompiliert', $result->getStatus() === CompileStatus::COMPILED );
+check( 'Kompilat mit Fragmenten ist an den Pfad gebunden', $result->isBoundToPath() );
+check( 'Fragment-Dateien stehen im Manifest', isset( $result->buildManifest()[ dirname( $root ) . '/inner.php' ] ) );
+
+$compiled = fcCompile( $root, $dir );
+fcDifferential( 'Differential', $root, $compiled, [ [], [ 'page' => '' ], [ 'page' => '2' ] ] );
+
+$before = fcFiles( $dir );
+fcDifferential( 'Differential', $root, $compiled, [ [ 'page' => [ '1' ] ] ] );
+check( 'Array in $_GET mit Warnung: keine neue Datei für die Tabelle', count( fcFiles( $dir ) ) === count( $before ), implode( ',', fcFiles( $dir ) ) );
+
+$root = fragFixture( 'cClose', [ 'root.php' => "<?php require __DIR__ . '/p.php' ?>\nnach\n", 'p.php' => "<b>p</b>\n" ] );
+$compiled = fcCompile( $root, fcDir( 'cClose' ) );
+check( 'Include mit ?> statt ; parst', CompileResult::parses( (string) file_get_contents( $compiled ) ) );
+fcDifferential( 'Close-Tag', $root, $compiled, [ [] ] );
+
+$root = fragFixture( 'cUndef', [
+    'root.php' => "<?php if ( isset( \$_GET['n'] ) ) define( 'N', 'n' );\nrequire __DIR__ . '/p.php';\n",
+    'p.php'    => "<b><?= N ?></b>\n",
+] );
+$compiled = fcCompile( $root, fcDir( 'cUndef' ) );
+fcDifferential( 'Undefinierte Konstante', $root, $compiled, [ [], [ 'n' => '1' ] ] );
+
+$root = fragFixture( 'cChange', [ 'root.php' => "<?php require __DIR__ . '/p.php';\n", 'p.php' => "alt\n" ] );
+$dir  = fcDir( 'cChange' );
+fcExec( fcCompile( $root, $dir ), [] );
+file_put_contents( dirname( $root ) . '/p.php', "neu\n" );
+check( 'Geändertes Fragment: neue Ausgabe trotz warmem Cache', str_starts_with( fcExec( fcCompile( $root, $dir ), [] ), "neu\n" ) );
+
+$root = fragFixture( 'cNested', [
+    'root.php' => "<?php require __DIR__ . '/a.php';\necho \$title;\n",
+    'a.php'    => "<?php \$title = 'A';\nrequire __DIR__ . '/p.php';\n",
+    'p.php'    => "<b>p</b>\n",
+] );
+$result = ( new Compiler() )->withFragments( fcDir( 'cNested' ) )->compile( $root );
+check( 'Fragment in eingebetteter Datei wird ersetzt', count( $result->getInlined() ) === 1 && count( $result->getFragments() ) === 1 && $result->getFragments()[ 0 ][ 'file' ] === dirname( $root ) . '/a.php' );
+fcDifferential( 'Eingebettet', $root, fcCompile( $root, fcDir( 'cNested' ) ), [ [] ] );
+
+foreach ( [ 'cStrict' => '<?php declare( strict_types=1 );', 'cNamespace' => '<?php namespace App;' ] as $name => $head ) {
+    $root = fragFixture( $name, [ 'root.php' => "$head\nrequire __DIR__ . '/p.php';\necho 'x';\n", 'p.php' => "<b>p</b>\n" ] );
+    $compiled = fcCompile( $root, fcDir( $name ) );
+    check( "$name: Kompilat parst", CompileResult::parses( (string) file_get_contents( $compiled ) ) );
+    fcDifferential( $name, $root, $compiled, [ [] ] );
+}
+
+$phppc = escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( dirname( __DIR__ ) . '/bin/phppc' );
+$root  = fragFixture( 'cCli', [ 'root.php' => "<?php require __DIR__ . '/p.php';\n", 'p.php' => "<b>p</b>\n" ] );
+
+exec( "$phppc compile --fragments=relativ " . escapeshellarg( $root ) . ' 2>&1', $out, $code );
+check( 'compile --fragments mit relativem Verzeichnis bricht ab', $code === 1 && str_contains( implode( "\n", $out ), 'absolut' ), implode( "\n", $out ) );
+
+$out = [];
+exec( "$phppc compile --fragments=" . escapeshellarg( fcDir( 'cCli' ) ) . ' ' . escapeshellarg( $root ) . ' ' . escapeshellarg( dirname( $root ) . '/out.php' ) . ' 2>&1', $out, $code );
+check( 'compile --fragments meldet die Zahl der Fragmente', $code === 0 && str_contains( implode( "\n", $out ), '0 eingebettet, 0 belassen, 1 Fragmente' ), implode( "\n", $out ) );
+check( 'compile --fragments schreibt den Aufruf des Fragment-Caches', str_contains( (string) @file_get_contents( dirname( $root ) . '/out.php' ), 'FragmentCache::render(' ) );

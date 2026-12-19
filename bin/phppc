@@ -54,6 +54,10 @@ if ( $command === 'preload' ) {
     exit( commandPreload( array_slice( $argv, 2 ) ) );
 }
 
+if ( $command === 'compile' ) {
+    exit( commandCompile( array_slice( $argv, 2 ) ) );
+}
+
 if ( $command === 'coverage' ) {
     exit( commandCoverage( array_slice( $argv, 2 ) ) );
 }
@@ -72,7 +76,6 @@ if ( $realFile === FALSE || !is_file( $realFile ) ) {
 
 exit( match ( $command ) {
     'analyze', 'analyse' => commandAnalyze( $realFile ),
-    'compile'            => commandCompile( $realFile, $argv[ 3 ] ?? NULL ),
     default              => ( function () { usage(); return 1; } )(),
 } );
 
@@ -83,6 +86,7 @@ function usage(): void
     echo C_BOLD . "phppc" . C_RESET . " — PHP Precompiler\n\n";
     echo "  phppc analyze <datei>           Include-Graph und Sicherheitsbewertung anzeigen\n";
     echo "  phppc compile <datei> [ziel]    Datei kompilieren\n";
+    echo "        --fragments=<verz>        cachebare Includes über den Fragment-Cache (absolutes Verzeichnis)\n";
     echo "  phppc preload <verzeichnis> <ziel.php> [--report=<datei.json>] [--bootstrap=<datei.php>] [--preload-user=<name>]\n";
     echo "                                  Preload-Datei aus Aufzeichnungen erzeugen\n";
     echo "  phppc coverage <wurzel.php> <verzeichnis> [--report=<datei.json>] [--constants=<datei.json>]\n";
@@ -222,10 +226,58 @@ function commandAnalyze( string $path ): int
 
 /**
  * Kompiliert eine Datei und prüft das Ergebnis auf Syntaxfehler.
+ *
+ * @param string[] $args Argumente nach dem Befehlsnamen.
  */
-function commandCompile( string $path, ?string $target ): int
+function commandCompile( array $args ): int
 {
-    $result = ( new Compiler() )->compile( $path );
+    $positional = [];
+    $fragments  = NULL;
+
+    foreach ( $args as $arg ) {
+
+        if ( !str_starts_with( $arg, '--' ) ) {
+            $positional[] = $arg;
+            continue;
+        }
+
+        $name = explode( '=', substr( $arg, 2 ), 2 );
+
+        if ( $name[ 0 ] !== 'fragments' || !isset( $name[ 1 ] ) || $name[ 1 ] === '' ) {
+            fwrite( STDERR, "Unbekannte oder unvollständige Option: $arg\n" );
+            usage();
+            return 1;
+        }
+
+        $fragments = $name[ 1 ];
+
+    }
+
+    // Das Verzeichnis landet wörtlich im Kompilat, das an einem anderen Ort
+    // ausgeführt wird. Ein relativer Pfad hinge vom Arbeitsverzeichnis ab.
+    if ( $fragments !== NULL && !str_starts_with( $fragments, '/' ) ) {
+        fwrite( STDERR, "Das Verzeichnis für --fragments muss absolut sein: $fragments\n" );
+        return 1;
+    }
+
+    if ( !isset( $positional[ 0 ] ) ) {
+        usage();
+        return 1;
+    }
+
+    $path   = realpath( $positional[ 0 ] );
+    $target = $positional[ 1 ] ?? NULL;
+
+    if ( $path === FALSE || !is_file( $path ) ) {
+        fwrite( STDERR, "Datei nicht gefunden: {$positional[ 0 ]}\n" );
+        return 1;
+    }
+
+    $compiler = new Compiler();
+
+    if ( $fragments !== NULL ) $compiler = $compiler->withFragments( rtrim( $fragments, '/' ) );
+
+    $result = $compiler->compile( $path );
 
     // Kein Abbruch mehr: Der Compiler fällt bei einem ungültigen Kompilat
     // selbst auf die unveränderte Quelle zurück. Wir melden nur, was passiert ist.
@@ -259,12 +311,13 @@ function commandCompile( string $path, ?string $target ): int
     }
 
     fwrite( STDERR, sprintf(
-        C_GREEN . "✓" . C_RESET . " %s geschrieben — %s, %d Datei(en), %d eingebettet, %d belassen\n",
+        C_GREEN . "✓" . C_RESET . " %s geschrieben — %s, %d Datei(en), %d eingebettet, %d belassen, %d Fragmente\n",
         $target,
         $result->getStatus()->describe(),
         count( $result->getDependencies() ),
         count( $result->getInlined() ),
-        count( $result->getSkipped() )
+        count( $result->getSkipped() ),
+        count( $result->getFragments() )
     ) );
 
     return $result->getStatus() === CompileStatus::SOURCE_INVALID ? 1 : 0;
