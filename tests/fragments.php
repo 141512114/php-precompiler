@@ -442,3 +442,46 @@ $out = [];
 exec( "$phppc compile --fragments=" . escapeshellarg( fcDir( 'cCli' ) ) . ' ' . escapeshellarg( $root ) . ' ' . escapeshellarg( dirname( $root ) . '/out.php' ) . ' 2>&1', $out, $code );
 check( 'compile --fragments meldet die Zahl der Fragmente', $code === 0 && str_contains( implode( "\n", $out ), '0 eingebettet, 0 belassen, 1 Fragmente' ), implode( "\n", $out ) );
 check( 'compile --fragments schreibt den Aufruf des Fragment-Caches', str_contains( (string) @file_get_contents( dirname( $root ) . '/out.php' ), 'FragmentCache::render(' ) );
+
+echo "\n\033[1mFragment – analyze\033[0m\n";
+
+/**
+ * Fragment-Zeilen aus `phppc analyze`, je eingebundener Datei (Basisname).
+ *
+ * @return array<string, string>
+ */
+function fcAnalyze( string $file ): array
+{
+    global $phppc;
+
+    exec( "$phppc analyze " . escapeshellarg( $file ) . ' 2>&1', $lines );
+
+    $result  = [];
+    $current = NULL;
+
+    foreach ( $lines as $line ) {
+
+        $line = (string) preg_replace( '/\033\[[0-9;]*m/', '', $line );
+
+        if ( preg_match( "~Zeile\s+\d+\s+\S+\s.*/([\w.-]+\.php)'?\s*$~", $line, $m ) === 1 ) $current = $m[ 1 ];
+
+        if ( $current !== NULL && preg_match( '/^\s+Fragment: (.*)$/', $line, $m ) === 1 ) {
+            $result[ $current ] = trim( $m[ 1 ] );
+            $current            = NULL;
+        }
+
+    }
+
+    return $result;
+}
+
+$lines = fcAnalyze( dirname( __DIR__ ) . '/bench/app/nested.php' );
+foreach ( [ 'header.php', 'nav.php', 'footer.php' ] as $name ) {
+    check( "analyze: $name ist ein Fragment", str_starts_with( $lines[ $name ] ?? '', 'fragment' ), $lines[ $name ] ?? 'fehlt' );
+}
+foreach ( [ 'table.php', 'summary.php', 'badge.php' ] as $name ) {
+    check( "analyze: $name ist dynamisch wegen \$rows", ( $lines[ $name ] ?? '' ) === 'dynamisch (variable: $rows)', $lines[ $name ] ?? 'fehlt' );
+}
+foreach ( [ 'sidebar.php', 'widget.php' ] as $name ) {
+    check( "analyze: $name ist dynamisch wegen eines Includes", str_starts_with( $lines[ $name ] ?? '', 'dynamisch (include: ' ), $lines[ $name ] ?? 'fehlt' );
+}

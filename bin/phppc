@@ -27,6 +27,8 @@ use General\Preload\DependencyLocator;
 use General\Preload\PreloadGenerator;
 use General\Preload\PreloadProbe;
 use General\Preload\PreloadReport;
+use General\Fragment\FragmentAnalyzer;
+use General\Fragment\FragmentVerdict;
 use General\Preload\PreloadWriter;
 use General\Preload\RecordingSet;
 
@@ -95,12 +97,30 @@ function usage(): void
 }
 
 /**
+ * Einstufung eines Includes für den Fragment-Cache als Zeile.
+ */
+function describeFragment( FragmentVerdict $verdict ): string
+{
+    if ( !$verdict->isFragment() ) {
+        return C_DIM . 'Fragment: dynamisch (' . $verdict->getReason() . ')' . C_RESET;
+    }
+
+    $line = 'Fragment: fragment';
+
+    if ( $verdict->getGetKeys() !== [] ) $line .= ' [' . implode( ', ', $verdict->getGetKeys() ) . ']';
+    if ( $verdict->getConstants() !== [] ) $line .= ' {' . implode( ', ', $verdict->getConstants() ) . '}';
+
+    return C_GREEN . $line . C_RESET;
+}
+
+/**
  * Zeigt den Include-Graphen und die Bewertung jedes einzelnen Includes.
  */
 function commandAnalyze( string $path ): int
 {
-    $graph   = ( new IncludeGraph() )->build( $path );
-    $checker = new InlineSafetyChecker( $graph );
+    $graph     = ( new IncludeGraph() )->build( $path );
+    $checker   = new InlineSafetyChecker( $graph );
+    $fragments = new FragmentAnalyzer( $graph );
 
     $root = dirname( $path );
 
@@ -174,6 +194,8 @@ function commandAnalyze( string $path ): int
             foreach ( $report->getWarnings() as $warning ) {
                 echo "      " . C_YELL . "! $warning" . C_RESET . "\n";
             }
+
+            echo "      " . shorten( describeFragment( $fragments->analyze( $include ) ), $root ) . "\n";
 
             // Auflösung über Benutzerkonstanten: nur Analyse, je Auflösung eine Zeile
             foreach ( $graph->getResolutions( $include ) as $resolution ) {
