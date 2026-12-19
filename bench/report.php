@@ -20,7 +20,15 @@ $variants = [
     'v3' => '+ Preloading',
     'v4' => '+ Precompiler',
     'v5' => 'Obergrenze',
+    'v6' => '+ Fragmente',
 ];
+
+/*
+ * list.php wird getrennt gemessen (feste URL list.php?page=3, eigene
+ * Preload-Listen), damit die eingefrorenen Zahlen der drei alten Seiten
+ * unberuehrt bleiben. Dort laufen nur v3 bis v6.
+ */
+$listVariants = [ 'v3', 'v4', 'v5', 'v6' ];
 
 if ( !is_dir( $rawDir ) ) {
     fwrite( STDERR, "Keine Rohdaten. Erst 'bash bench/run.sh' ausfuehren.\n" );
@@ -159,12 +167,18 @@ function variantStats( string $runDir, string $v, array $pages ): array
 /* Je Durchgang und Variante die Kennzahlen berechnen. */
 $proDurchgang = [];
 
+$proDurchgangListe = [];
+
 foreach ( $runDirs as $runDir ) {
 
     $run = basename( $runDir );
 
     foreach ( array_keys( $variants ) as $v ) {
         $proDurchgang[ $run ][ $v ] = variantStats( $runDir, $v, $pages );
+    }
+
+    foreach ( $listVariants as $v ) {
+        $proDurchgangListe[ $run ][ $v ] = variantStats( "$runDir/list", $v, [ 'list' ] );
     }
 
 }
@@ -249,7 +263,7 @@ foreach ( $pages as $page ) {
     /* Die Rohdaten liegen je Durchgang; geprueft wird der letzte. */
     $ref = "$rawDir/$letzter/v3/$page.body";
 
-    foreach ( [ 'v4', 'v5' ] as $v ) {
+    foreach ( [ 'v4', 'v5', 'v6' ] as $v ) {
 
         $cand = "$rawDir/$letzter/$v/$page.body";
 
@@ -261,7 +275,32 @@ foreach ( $pages as $page ) {
 
 }
 
-$alleIdentisch = !in_array( FALSE, $identisch, TRUE ) && !in_array( NULL, $identisch, TRUE );
+/* list.php gegen ihre eigene Referenz v3 */
+foreach ( [ 'v4', 'v5', 'v6' ] as $v ) {
+
+    $ref  = "$rawDir/$letzter/list/v3/list.body";
+    $cand = "$rawDir/$letzter/list/$v/list.body";
+
+    $identisch[ "list ($v)" ] = ( is_file( $ref ) && is_file( $cand ) )
+        ? ( hash_file( 'sha256', $ref ) === hash_file( 'sha256', $cand ) )
+        : NULL;
+
+}
+
+/*
+ * Das Kriterium bezieht sich wie bisher nur auf v4 und v5 der alten Seiten.
+ * Der Fragment-Cache wird daneben geprueft, damit eine Auswertung der
+ * eingefrorenen Rohdaten (ohne v6) dasselbe Ergebnis liefert wie damals.
+ */
+$kriteriumsVergleich = array_filter(
+    $identisch,
+    static fn( $key ) => !str_starts_with( $key, 'list ' ) && !str_ends_with( $key, '(v6)' ),
+    ARRAY_FILTER_USE_KEY
+);
+$fragmentVergleich = array_diff_key( $identisch, $kriteriumsVergleich );
+
+$alleIdentisch     = !in_array( FALSE, $kriteriumsVergleich, TRUE ) && !in_array( NULL, $kriteriumsVergleich, TRUE );
+$fragmentIdentisch = !in_array( FALSE, $fragmentVergleich, TRUE ) && !in_array( NULL, $fragmentVergleich, TRUE );
 
 /* ------------------------------------------------- Einbettungsquote lesen */
 
@@ -374,6 +413,33 @@ $anteilRealisiert = ( $deltaCeiling !== NULL && $deltaCeiling < 0 && $deltaCpu !
     ? round( $deltaCpu / $deltaCeiling * 100, 1 )
     : NULL;
 
+/*
+ * Fragment-Cache (v6): welcher Anteil der Obergrenze (K3 - K6) / (K3 - K5)
+ * erreicht wird, getrennt fuer die alten Seiten und list.php. Gebildet wie
+ * oben aus den Medianen der je Durchgang berechneten Deltas.
+ */
+$anteilObergrenze = static function ( array $proRun ): array {
+
+    $zuK6 = deltaSerie( $proRun, 'v6', 'v3', 'cpu_ms' );
+    $zuK5 = deltaSerie( $proRun, 'v5', 'v3', 'cpu_ms' );
+
+    $k6 = median( $zuK6 );
+    $k5 = median( $zuK5 );
+
+    return [
+        'cpu_v6_zu_v3_prozent'  => $k6,
+        'cpu_v6_je_durchgang'   => $zuK6,
+        'cpu_v5_zu_v3_prozent'  => $k5,
+        'anteil_obergrenze_prozent' => ( $k5 !== NULL && $k5 < 0 && $k6 !== NULL ) ? round( $k6 / $k5 * 100, 1 ) : NULL,
+    ];
+
+};
+
+$fragmentAlt   = $anteilObergrenze( $proDurchgang );
+$fragmentListe = $anteilObergrenze( $proDurchgangListe );
+
+$speicherweg = 'Der Abstand von K6 zu K5 enthaelt auch den Speicherweg: K6 liest die Fragmente als Dateien, K5 liefert eine vorgerenderte, von OPcache gehaltene Seite. Der Anteil auf list.php folgt aus deren Seitenaufbau und wird nicht verallgemeinert.';
+
 $aufloesung = $cpuNullen > 0
     ? sprintf(
         'Der CPU-Unterschied ist richtungsstabil, aber klein: in %d von %d Durchgaengen war er nicht mehr aufloesbar (exakt 0,00 %%). Als Groessenordnung berichten, nicht als exakte Zahl.',
@@ -437,6 +503,13 @@ file_put_contents( "$resDir/results.json", json_encode( [
     'energie'           => $energie,
     'kriterium'         => $kriterium,
     'aufloesungshinweis'=> $aufloesung,
+    'fragment_cache'    => [
+        'beschreibung' => 'Variante 6 (Kompilat mit --fragments) gegenueber 3, als Anteil der Obergrenze (K3 - K6) / (K3 - K5).',
+        'alte_seiten'  => $fragmentAlt,
+        'list'         => $fragmentListe + [ 'varianten' => $proDurchgangListe[ $letzter ] ?? [] ],
+        'hinweis'      => $speicherweg,
+        'output_identisch' => $fragmentIdentisch,
+    ],
     'obergrenze'        => [
         'beschreibung'        => 'Variante 5 gegenueber 3: maximal moegliche Einsparung durch vollstaendige Ergebnis-Wiederverwendung. Keine Implementierung, sondern eine Schranke - echtes Fragment-Caching muss den Cache lesen und dynamische Loecher fuellen und liegt darueber.',
         'cpu_prozent'         => $deltaCeiling,
@@ -488,7 +561,18 @@ if ( $anteilRealisiert !== NULL ) {
     printf( "     davon durch den Precompiler realisiert: %s %%\n", fmt( $anteilRealisiert, 1 ) );
 }
 
+printf( "CPU  Fragment-Cache (v6) zu 3: %s %%, Anteil der Obergrenze %s %%  (alte Seiten)\n",
+    fmt( $fragmentAlt[ 'cpu_v6_zu_v3_prozent' ] ),
+    fmt( $fragmentAlt[ 'anteil_obergrenze_prozent' ], 1 )
+);
+printf( "CPU  Fragment-Cache (v6) zu 3: %s %%, Anteil der Obergrenze %s %%  (list.php?page=3)\n",
+    fmt( $fragmentListe[ 'cpu_v6_zu_v3_prozent' ] ),
+    fmt( $fragmentListe[ 'anteil_obergrenze_prozent' ], 1 )
+);
+echo "     " . $speicherweg . "\n";
+
 printf( "Output byte-identisch:       %s\n", $alleIdentisch ? 'ja' : 'NEIN' );
+printf( "  Fragment-Cache (v6, list):  %s\n", $fragmentIdentisch ? 'ja' : 'NEIN' );
 printf( "Kriterium erfuellt:          %s\n", $kriterium[ 'erfuellt' ] ? 'ja' : 'nein' );
 
 if ( $kriterium[ 'hinweis' ] !== NULL ) {
