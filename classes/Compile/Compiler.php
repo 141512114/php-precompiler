@@ -251,13 +251,15 @@ class Compiler
         $class = ( new \ReflectionClass( FragmentCache::class ) )->getFileName();
         $list  = static fn( array $values ): string => '[' . implode( ', ', array_map( static fn( string $v ) => var_export( $v, TRUE ), $values ) ) . ']';
 
-        return '\class_exists( ' . var_export( FragmentCache::class, TRUE ) . ', FALSE ) || require ' . var_export( (string) $class, TRUE ) . '; '
+        // In geschweiften Klammern, damit der Ersatz auch hinter einem if,
+        // else oder einer Schleife ohne Klammern eine einzige Anweisung bleibt.
+        return '{ \class_exists( ' . var_export( FragmentCache::class, TRUE ) . ', FALSE ) || require ' . var_export( (string) $class, TRUE ) . '; '
             . '\\' . FragmentCache::class . '::render( '
             . var_export( $verdict->getId(), TRUE ) . ', '
             . $list( $verdict->getGetKeys() ) . ', '
             . $list( $verdict->getConstants() ) . ', '
             . var_export( $dir, TRUE ) . ', '
-            . 'static function () { require ' . var_export( (string) $verdict->getTarget(), TRUE ) . '; } );'
+            . 'static function () { require ' . var_export( (string) $verdict->getTarget(), TRUE ) . '; } ); }'
             . str_repeat( "\n", substr_count( $original, "\n" ) )
             . $closeTag;
     }

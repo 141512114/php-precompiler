@@ -499,5 +499,29 @@ foreach ( [ [], [ 'page' => '3' ], [ 'page' => '7' ], [ 'page' => [ '1' ] ] ] as
     check( "list.php $label: Kompilat wie Quelle (kalt, warm)", fcExec( $listRoot, $get ) === fcExec( $listOut, $get ) && fcExec( $listRoot, $get ) === fcExec( $listOut, $get ) );
 }
 
+echo "\n\033[1mFragment – Befunde der Branch-Prüfung\033[0m\n";
+
+$root = fragFixture( 'rBraceless', [
+    'root.php' => "<?php \$show = isset( \$_GET['s'] );\nif ( \$show ) include __DIR__ . '/p.php';\nelse include __DIR__ . '/q.php';\nforeach ( [ 1, 2, 3 ] as \$n ) include __DIR__ . '/p.php';\n\$w = 0;\nwhile ( \$w++ < 2 ) include __DIR__ . '/q.php';\necho \"ende\\n\";\n",
+    'p.php'    => "<b>p</b>\n",
+    'q.php'    => "<i>q</i>\n",
+] );
+$result = ( new Compiler() )->withFragments( fcDir( 'rBraceless' ) )->compile( $root );
+check( 'Include ohne Klammern: alle vier ersetzt, kein Rückfall', count( $result->getFragments() ) === 4 && $result->getStatus() === CompileStatus::COMPILED, $result->getStatus()->name . ' ' . count( $result->getFragments() ) );
+$compiled = fcCompile( $root, fcDir( 'rBraceless' ) );
+fcDifferential( 'Include ohne Klammern', $root, $compiled, [ [], [ 's' => '1' ] ] );
+
+$v = verdictAt( fragFixture( 'rBackslash', [ 'root.php' => "<?php require __DIR__ . '/p.php';\n", 'p.php' => "<?= \$_GET['a\\nb'] ?? 'x' ?>\n" ] ), 0 );
+check( '$_GET-Schlüssel mit Backslash bleibt dynamisch', reasonOf( $v ) === 'superglobal: $_GET', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'rDollarBrace', [
+    'root.php' => "<?php require __DIR__ . '/p.php'; echo \"x ist \${x}\\n\";\n",
+    'p.php'    => "<?php \$x = 'gesetzt'; echo 1;\n",
+] ), 0 );
+check( '"${x}" außen zählt als Außenwirkung', reasonOf( $v ) === 'aussenwirkung: $x', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'rDollarVarVar', [ 'root.php' => "<?php \$n = 'a'; echo \"\${\$n}\"; require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
+check( '"${$n}" sperrt Fragmente', reasonOf( $v ) === 'seite-scope: $$', reasonOf( $v ) );
+
 // Temporäre Projekte wieder entfernen
 exec( 'rm -rf ' . escapeshellarg( $ffBase ) );

@@ -325,7 +325,10 @@ final class FragmentAnalyzer
                     $after  = $tokens[ $i + 4 ] ?? NULL;
 
                     $literal = $next?->text === '[' && $key !== NULL && $key->is( T_CONSTANT_ENCAPSED_STRING )
-                        && $close?->text === ']' && !str_contains( $key->text, '$' );
+                        && $close?->text === ']' && !str_contains( $key->text, '$' )
+                        // Escapes werden je nach Anführungszeichen anders gelesen. Ohne
+                        // Backslash ist der Schlüssel eindeutig.
+                        && !str_contains( $key->text, '\\' );
 
                     $written = $after !== NULL && ( $after->text === '=' || $after->text === '[' || $after->is( [
                         T_PLUS_EQUAL, T_MINUS_EQUAL, T_MUL_EQUAL, T_DIV_EQUAL, T_CONCAT_EQUAL, T_MOD_EQUAL,
@@ -496,6 +499,11 @@ final class FragmentAnalyzer
                 return new FragmentReason( FragmentReason::SEITE_SCOPE, '$$' );
             }
 
+            // "${$name}" und "${'x'}" sind variable Variablen im String, "${x}" nicht
+            if ( $token->is( T_DOLLAR_OPEN_CURLY_BRACES ) && ( $next === NULL || !$next->is( T_STRING_VARNAME ) ) ) {
+                return new FragmentReason( FragmentReason::SEITE_SCOPE, '$$' );
+            }
+
             if ( $token->is( T_VARIABLE ) ) {
 
                 if ( $token->text === '$GLOBALS' ) return new FragmentReason( FragmentReason::SEITE_SCOPE, '$GLOBALS' );
@@ -571,6 +579,11 @@ final class FragmentAnalyzer
 
                 if ( $token->is( T_VARIABLE ) && in_array( $token->text, $assigned, TRUE ) ) {
                     return new FragmentReason( FragmentReason::AUSSENWIRKUNG, $token->text );
+                }
+
+                // "${x}" liest $x, der Name steht dort ohne Dollarzeichen
+                if ( $token->is( T_STRING_VARNAME ) && in_array( '$' . $token->text, $assigned, TRUE ) ) {
+                    return new FragmentReason( FragmentReason::AUSSENWIRKUNG, '$' . $token->text );
                 }
 
             }
