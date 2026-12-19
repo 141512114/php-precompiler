@@ -40,7 +40,7 @@ Messreihen sind das:
 Ist ein Wert als *nicht robust* markiert, steht der Hinweis direkt daneben.
 Solche Werte gehören nicht ins Paper.
 
-## Die fünf Varianten
+## Die sechs Varianten
 
 | | OPcache | Preloading | Quelle |
 |---|---|---|---|
@@ -49,6 +49,13 @@ Solche Werte gehören nicht ins Paper.
 | v3 | an | ja | `bench/app` |
 | v4 | an | ja | `bench/app-compiled` |
 | v5 | an | ja | `bench/app-static` — Obergrenze |
+| v6 | an | ja | `bench/app-fragments` — Kompilat mit `--fragments` |
+
+v6 nutzt das Cache-Verzeichnis `bench/results/fragment-cache/`. `run.sh` leert es
+vor jedem Durchgang von v6, der Warmup füllt es, und ist es danach leer, bricht der
+Lauf ab. `report.php` weist für v6 den Anteil der Obergrenze `(K3 − K6) / (K3 − K5)`
+aus. Der Abstand zu v5 enthält auch den Speicherweg: v6 liest Dateien, v5 liefert
+eine vorgerenderte Seite aus OPcache.
 
 Verglichen wird **v4 gegen v3**, nicht gegen v1. Gegen „OPcache aus" zu messen
 wäre unehrlich, weil kein Produktionssystem so läuft (Konzept vom 25.08.2026, Abschnitt 5).
@@ -91,7 +98,15 @@ auf eine Million Requests und über den CO₂-Faktor in Kilogramm umgerechnet.
 
 ## Der Korpus
 
-Drei Seiten in `bench/app/` mit steigender Include-Tiefe. `deep.php` enthält
+Drei Seiten in `bench/app/` mit steigender Include-Tiefe, dazu `list.php` für den
+Fragment-Cache. `list.php` wird getrennt gemessen, unter der festen URL
+`list.php?page=3`, nur mit v3 bis v6 und eigenen Preload-Listen
+(`preload-list*.php`), Rohdaten unter `results/raw/runN/list/`. So bleiben die
+eingefrorenen Zahlen der drei alten Seiten unberührt. Ihre Tabelle hängt nur von
+`$_GET['page']` und `ROW_COUNT` ab und wird zum Fragment, die Zeile mit der
+Request-Methode bleibt dynamisch.
+
+Von den drei alten Seiten enthält `deep.php`
 bewusst Fälle, die der Whitelist-Prüfung nicht genügen — einen bedingten Include
 und einen im Funktions-Scope. Beide müssen stehen bleiben; die Einbettungsquote
 fällt dadurch realistisch aus statt geschönt.

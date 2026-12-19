@@ -17,6 +17,7 @@ semantik-erhaltend ist; alles andere bleibt unangetastet.
 ```bash
 php bin/phppc analyze index.php                  # Include-Graph und Sicherheitsbewertung
 php bin/phppc compile index.php [ziel.php]       # Kompilieren (Ausgabe nach stdout oder Ziel)
+php bin/phppc compile --fragments=/abs/cache index.php ziel.php   # mit Fragment-Cache
 php bin/phppc preload <aufnahmen> <preload.php>  # OPcache-Preload-Datei aus Aufzeichnungen
 php bin/phppc coverage index.php <aufnahmen>     # Abdeckung des Graphen gegen Aufzeichnungen
 composer test                                    # Testsuite
@@ -40,6 +41,41 @@ Das dient nur der Analyse: Ein Include mit Konstante im Pfad wird nie eingebette
 `--constants=<datei.json>` zum Vergleich auch ausgehend von den echten Werten nach dem
 Booten.
 
+### Fragment-Cache
+
+`phppc compile --fragments=<verzeichnis>` ersetzt jeden Include, dessen Ausgabe nur
+von festen `$_GET`-Schlüsseln und Benutzerkonstanten abhängt, durch einen Aufruf von
+`General\Fragment\FragmentCache::render()`. Beim ersten Request wird der Include
+ausgeführt und seine Ausgabe gespeichert, danach nur noch die Datei ausgegeben. Der
+Cache-Schlüssel enthält die Fragment-ID (Pfad und Inhalt aller beteiligten Dateien),
+die PHP-Version, die Werte der Konstanten und der `$_GET`-Schlüssel.
+
+Ob ein Include cachebar ist, entscheidet eine Whitelist über die Tokens des Ziels
+(erlaubte Funktionen, Konstrukte, lokale Variablen, lesender Zugriff auf
+`$_GET['…']`). Alles andere bleibt dynamisch und wird wie bisher eingebettet oder
+belassen. `phppc analyze` zeigt je Include die Einstufung, bei dynamischen mit Grund,
+etwa `dynamisch (variable: $rows)` oder `dynamisch (superglobal: $_SERVER)`.
+
+Wirft ein Fragment oder meldet es eine Warnung, wird die Ausgabe nicht gespeichert.
+Fehlt das Verzeichnis oder ist es nicht beschreibbar, läuft der Include jedes Mal.
+
+Grenzen und Risiken:
+
+- **Das Cache-Verzeichnis ist eine Angriffsfläche.** Wer es beschreiben kann, kann
+  HTML in die Seite schleusen. Es gehört außerhalb des Document Root und darf nur für
+  den PHP-Nutzer beschreibbar sein. Der Pfad muss absolut sein, er steht wörtlich im
+  Kompilat.
+- **Speicherplatz:** Jeder neue Wert eines `$_GET`-Schlüssels erzeugt einen neuen
+  Eintrag. Für die Messung egal, im Produktivbetrieb bräuchte es eine Begrenzung.
+- **Nach jeder Änderung neu bauen.** Ohne neuen Build liefern Treffer die alte
+  Ausgabe. Ein neuer Build ändert die Fragment-ID, alte Einträge werden nicht mehr
+  getroffen (aber auch nicht gelöscht).
+- **ini-Einstellungen** wie `default_charset` oder `display_errors` gelten zwischen
+  Build und Request als gleich.
+- **Kleine Verhaltensunterschiede** wie beim Einbetten: Bei einem Treffer fehlen die
+  Dateien des Fragments in `get_included_files()`, und `error_get_last()` ist vor
+  jedem frischen Rendern zurückgesetzt.
+
 ### Preloading
 
 `bin/preload-recorder.php` wird per `auto_prepend_file` vor jeden Request gehängt und
@@ -53,8 +89,8 @@ einen JSON-Bericht mit Abdeckung und nicht verlinkbaren Klassen.
 - `corpus/wordpress/`: reproduzierbarer WordPress-Shop (WooCommerce, Yoast SEO,
   Contact Form 7, Storefront) als realistischer Prüfstein für den Preload-Generator.
   Ablauf in [`corpus/wordpress/README.md`](corpus/wordpress/README.md).
-- `bench/`: Benchmark-Harness für die Zahlen im Paper. Fünf Varianten von „OPcache aus"
-  bis zur statischen Obergrenze, verschachtelte Durchgänge, Robustheitsprüfung je
+- `bench/`: Benchmark-Harness für die Zahlen im Paper. Sechs Varianten von „OPcache aus"
+  bis zur statischen Obergrenze, darunter der Fragment-Cache, verschachtelte Durchgänge, Robustheitsprüfung je
   Kennzahl. Details in [`bench/README.md`](bench/README.md).
 
 ### Caching auf Abruf: `auto_cache.php`

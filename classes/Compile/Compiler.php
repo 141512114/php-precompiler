@@ -6,6 +6,10 @@ use General\Analysis\IncludeGraph;
 use General\Analysis\InlineSafetyChecker;
 use General\Analysis\SourceRepository;
 use General\Analysis\TokenScanner;
+use General\File\Include\FileInclude;
+use General\Fragment\FragmentAnalyzer;
+use General\Fragment\FragmentCache;
+use General\Fragment\FragmentVerdict;
 
 /**
  * Setzt eine Datei mitsamt ihrer sicher einbettbaren Includes zusammen.
@@ -29,6 +33,9 @@ class Compiler
 
     private TokenScanner $scanner;
 
+    /** Cache-Verzeichnis des Fragment-Caches, NULL ohne Fragmente. */
+    private ?string $fragmentDir = NULL;
+
     public function __construct( ?SourceRepository $sources = NULL )
     {
         $this->sources = $sources ?? new SourceRepository();
@@ -47,18 +54,33 @@ class Compiler
     }
 
     /**
+     * Variante, die cachebare Includes durch Aufrufe des Fragment-Caches ersetzt.
+     *
+     * @param string $cacheDir Absolutes Verzeichnis, in dem die Fragmente zur Laufzeit liegen.
+     */
+    public function withFragments( string $cacheDir ): self
+    {
+        $copy = clone $this;
+
+        $copy->fragmentDir = $cacheDir;
+
+        return $copy;
+    }
+
+    /**
      * Kompiliert eine Einstiegsdatei.
      */
     public function compile( string $rootPath ): CompileResult
     {
-        $graph   = ( new IncludeGraph( $this->sources ) )->build( $rootPath );
-        $checker = new InlineSafetyChecker( $graph );
+        $graph    = ( new IncludeGraph( $this->sources ) )->build( $rootPath );
+        $checker  = new InlineSafetyChecker( $graph );
+        $analyzer = $this->fragmentDir === NULL ? NULL : new FragmentAnalyzer( $graph );
 
         $result = new CompileResult( $graph->getRootPath() );
 
         $result->setBoundToPath( $this->sources->resolvesMagicConstants() );
 
-        $content = $this->render( $graph->getRootPath(), $graph, $checker, $result );
+        $content = $this->render( $graph->getRootPath(), $graph, $checker, $analyzer, $result );
 
         $result->setContent( $content );
 
@@ -108,6 +130,7 @@ class Compiler
         string              $path,
         IncludeGraph        $graph,
         InlineSafetyChecker $checker,
+        ?FragmentAnalyzer   $analyzer,
         CompileResult       $result
     ): string {
 
@@ -131,6 +154,23 @@ class Compiler
 
         foreach ( $includes as $include ) {
 
+            // Ein Fragment geht vor dem Einbetten: Es spart auch die Ausführung.
+            $verdict = $analyzer?->analyze( $include );
+
+            if ( $verdict !== NULL && $verdict->isFragment() && $this->fragmentDir !== NULL ) {
+
+                $source = substr_replace(
+                    $source,
+                    $this->fragmentCall( $source, $include, $verdict, $this->fragmentDir ),
+                    $include->getStart(),
+                    $include->getEnd() - $include->getStart()
+                );
+
+                $result->addFragment( $path, $include, $verdict );
+                continue;
+
+            }
+
             $report = $checker->check( $include );
 
             if ( !$report->isSafe() ) {
@@ -144,7 +184,7 @@ class Compiler
 
             if ( $target === NULL ) continue;
 
-            $compiledTarget = $this->render( $target, $graph, $checker, $result );
+            $compiledTarget = $this->render( $target, $graph, $checker, $analyzer, $result );
 
             $source = substr_replace(
                 $source,
@@ -179,5 +219,48 @@ class Compiler
         $suffix = $facts->endsInsidePhp() ? "\n?><?php /* <<< $label */" : "<?php /* <<< $label */";
 
         return $prefix . $content . $suffix;
+    }
+
+    /**
+     * Ersatztext für einen Include, der zum Fragment wird.
+     *
+     * Die Laufzeitklasse wird an jeder Stelle bei Bedarf geladen, statt in
+     * einer Kopfzeile. Das hält bei declare(), namespace und führendem HTML
+     * ohne Sonderfälle. Die Zeilenzahl des ersetzten Texts bleibt erhalten,
+     * damit Meldungen der Wurzeldatei dieselben Zeilen nennen.
+     */
+    private function fragmentCall( string $source, FileInclude $include, FragmentVerdict $verdict, string $dir ): string
+    {
+        $original = substr( $source, $include->getStart(), $include->getEnd() - $include->getStart() );
+
+        // Endet der Include mit dem Close-Tag statt mit einem Semikolon, gehört
+        // das Close-Tag (samt verschlucktem Zeilenumbruch) wieder hinter den Aufruf.
+        $closeTag = '';
+
+        if ( !str_ends_with( $original, ';' ) ) {
+
+            $position = strrpos( $original, '?>' );
+
+            if ( $position !== FALSE ) {
+                $closeTag = substr( $original, $position );
+                $original = substr( $original, 0, $position );
+            }
+
+        }
+
+        $class = ( new \ReflectionClass( FragmentCache::class ) )->getFileName();
+        $list  = static fn( array $values ): string => '[' . implode( ', ', array_map( static fn( string $v ) => var_export( $v, TRUE ), $values ) ) . ']';
+
+        // In geschweiften Klammern, damit der Ersatz auch hinter einem if,
+        // else oder einer Schleife ohne Klammern eine einzige Anweisung bleibt.
+        return '{ \class_exists( ' . var_export( FragmentCache::class, TRUE ) . ', FALSE ) || require ' . var_export( (string) $class, TRUE ) . '; '
+            . '\\' . FragmentCache::class . '::render( '
+            . var_export( $verdict->getId(), TRUE ) . ', '
+            . $list( $verdict->getGetKeys() ) . ', '
+            . $list( $verdict->getConstants() ) . ', '
+            . var_export( $dir, TRUE ) . ', '
+            . 'static function () { require ' . var_export( (string) $verdict->getTarget(), TRUE ) . '; } ); }'
+            . str_repeat( "\n", substr_count( $original, "\n" ) )
+            . $closeTag;
     }
 }

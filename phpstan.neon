@@ -12,6 +12,7 @@ parameters:
         - auto_cache.php
         - tests/run.php
         - tests/constants.php
+        - tests/fragments.php
     ignoreErrors:
         # index.php bekommt $_FILEREPOSITORY, $_CACHE, $_CONTAINER aus config/initializer.php
         # per require_once. PHPStan verfolgt Variablen über Includes nicht.
