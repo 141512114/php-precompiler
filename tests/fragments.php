@@ -89,3 +89,84 @@ check( 'Include in einer Funktion ist ein Fragment', $v->isFragment(), reasonOf(
 
 check( 'Grund mit Detail', (string) new FragmentReason( 'variable', '$rows' ) === 'variable: $rows' );
 check( 'Grund ohne Detail', (string) new FragmentReason( 'wert' ) === 'wert' );
+
+echo "\n\033[1mFragment – Inhalt\033[0m\n";
+
+/**
+ * Einstufung eines Partials, eingebunden von einer Wurzel mit define( 'N', 3 ).
+ */
+function partialVerdict( string $name, string $partial ): FragmentVerdict
+{
+    return verdictAt( fragFixture( $name, [
+        'root.php' => "<?php define( 'N', 3 ); require __DIR__ . '/p.php';\n",
+        'p.php'    => $partial,
+    ] ), 0 );
+}
+
+$v = partialVerdict( 'cPure', "<?= htmlspecialchars( strtolower( 'A' ) ); ?>\n" );
+check( 'Reine Funktionen sind erlaubt', $v->isFragment(), reasonOf( $v ) );
+
+$v = partialVerdict( 'cConst', "<?= N; ?>\n" );
+check( 'Benutzerkonstante kommt in die Konstantenliste', $v->isFragment() && $v->getConstants() === [ 'N' ], reasonOf( $v ) );
+
+$v = partialVerdict( 'cGet', "<?php \$p = max( 1, (int) ( \$_GET['page'] ?? 1 ) ); ?><?= \$p; ?>\n" );
+check( '$_GET mit festem Schlüssel ergibt die Schlüsselmenge', $v->isFragment() && $v->getGetKeys() === [ 'page' ], reasonOf( $v ) );
+
+$v = partialVerdict( 'cForeach', "<?php foreach ( range( 1, N ) as \$k => \$w ): ?><?= \$k . \$w; ?><?php endforeach; ?>\n" );
+check( 'foreach-Variablen im eigenen Körper sind erlaubt', $v->isFragment(), reasonOf( $v ) );
+
+$v = partialVerdict( 'cBranch', "<?php if ( N > 1 ) { \$a = 1; } echo \$a;\n" );
+check( 'Zuweisung nur im Zweig bleibt dynamisch', reasonOf( $v ) === 'variable: $a', reasonOf( $v ) );
+
+$root = fragFixture( 'cTwice', [
+    'root.php' => "<?php require __DIR__ . '/p.php'; require __DIR__ . '/p.php';\n",
+    'p.php'    => "<?php \$n = ( \$n ?? 0 ) + 1; echo \$n;\n",
+] );
+check( 'Selbstbezügliche Zuweisung, zweimal eingebunden, bleibt dynamisch',
+    reasonOf( verdictAt( $root, 0 ) ) === 'variable: $n' && reasonOf( verdictAt( $root, 1 ) ) === 'variable: $n',
+    reasonOf( verdictAt( $root, 0 ) ) );
+
+$v = partialVerdict( 'cConcat', "<?php \$s = ''; \$s .= 'x'; echo \$s;\n" );
+check( '.= bleibt dynamisch (konstrukt)', reasonOf( $v ) === 'konstrukt: .=', reasonOf( $v ) );
+
+$v = partialVerdict( 'cOuter', "<?= \$rows; ?>\n" );
+check( 'Variable von außen bleibt dynamisch', reasonOf( $v ) === 'variable: $rows', reasonOf( $v ) );
+
+$v = partialVerdict( 'cServer', "<?= \$_SERVER['REQUEST_METHOD']; ?>\n" );
+check( 'Andere Superglobals bleiben dynamisch', reasonOf( $v ) === 'superglobal: $_SERVER', reasonOf( $v ) );
+
+$v = partialVerdict( 'cGetWrite', "<?php \$_GET['x'] = 1;\n" );
+check( 'Schreiben in $_GET bleibt dynamisch', reasonOf( $v ) === 'superglobal: $_GET', reasonOf( $v ) );
+
+$v = partialVerdict( 'cGetDyn', "<?php \$k = 'a'; echo \$_GET[ \$k ];\n" );
+check( '$_GET mit variablem Schlüssel bleibt dynamisch', reasonOf( $v ) === 'superglobal: $_GET', reasonOf( $v ) );
+
+$v = partialVerdict( 'cGetInterp', "<?= \"\$_GET[page]\"; ?>\n" );
+check( '$_GET im String bleibt dynamisch', reasonOf( $v ) === 'superglobal: $_GET', reasonOf( $v ) );
+
+$v = partialVerdict( 'cDate', "<?= date( 'Y' ); ?>\n" );
+check( 'date() bleibt dynamisch', reasonOf( $v ) === 'funktion: date', reasonOf( $v ) );
+
+$v = partialVerdict( 'cSprintf', "<?= sprintf( '%d', 1 ); ?>\n" );
+check( 'sprintf() bleibt dynamisch', reasonOf( $v ) === 'funktion: sprintf', reasonOf( $v ) );
+
+$v = partialVerdict( 'cFor', "<?php for ( \$i = 0; \$i < 2; \$i++ ) echo \$i;\n" );
+check( 'for bleibt dynamisch', reasonOf( $v ) === 'konstrukt: for', reasonOf( $v ) );
+
+$v = partialVerdict( 'cFunction', "<?php function f() {}\n" );
+check( 'Deklaration bleibt dynamisch', reasonOf( $v ) === 'konstrukt: function', reasonOf( $v ) );
+
+$v = verdictAt( fragFixture( 'cNested', [
+    'root.php' => "<?php require __DIR__ . '/p.php';\n",
+    'p.php'    => "<?php echo \$_GET['b'] ?? ''; require __DIR__ . '/q.php';\n",
+    'q.php'    => "<?= \$_GET['a'] ?? ''; ?>\n",
+] ) );
+check( 'Verschachtelte Fragmente vereinigen ihre Schlüssel', $v->isFragment() && $v->getGetKeys() === [ 'a', 'b' ] && count( $v->getFiles() ) === 2, reasonOf( $v ) );
+
+$nestedRoot = fragFixture( 'cNestedDyn', [
+    'root.php' => "<?php require __DIR__ . '/p.php';\n",
+    'p.php'    => "<?php require __DIR__ . '/q.php';\n",
+    'q.php'    => "<?= \$rows; ?>\n",
+] );
+$v = verdictAt( $nestedRoot );
+check( 'Bindet Dynamisches ein → include', $v->getReason()?->getCategory() === 'include' && str_ends_with( $v->getReason()->getDetail(), 'q.php' ), reasonOf( $v ) );
