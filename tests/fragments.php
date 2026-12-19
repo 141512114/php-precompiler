@@ -485,3 +485,16 @@ foreach ( [ 'table.php', 'summary.php', 'badge.php' ] as $name ) {
 foreach ( [ 'sidebar.php', 'widget.php' ] as $name ) {
     check( "analyze: $name ist dynamisch wegen eines Includes", str_starts_with( $lines[ $name ] ?? '', 'dynamisch (include: ' ), $lines[ $name ] ?? 'fehlt' );
 }
+
+$lines = fcAnalyze( dirname( __DIR__ ) . '/bench/app/list.php' );
+foreach ( [ 'header.php' => 'fragment {APP_NAME}', 'nav.php' => 'fragment', 'footer.php' => 'fragment {APP_ENV}', 'list-table.php' => 'fragment [page] {ROW_COUNT}', 'list-request.php' => 'dynamisch (superglobal: $_SERVER)' ] as $name => $expected ) {
+    check( "analyze list.php: $name → $expected", ( $lines[ $name ] ?? '' ) === $expected, $lines[ $name ] ?? 'fehlt' );
+}
+
+$listRoot = dirname( __DIR__ ) . '/bench/app/list.php';
+$listOut  = fcDir( 'list' ) . '/list.compiled.php';
+file_put_contents( $listOut, ( new Compiler() )->withFragments( fcDir( 'list-cache' ) )->compile( $listRoot )->getContent() );
+foreach ( [ [], [ 'page' => '3' ], [ 'page' => '7' ], [ 'page' => [ '1' ] ] ] as $get ) {
+    $label = (string) json_encode( $get );
+    check( "list.php $label: Kompilat wie Quelle (kalt, warm)", fcExec( $listRoot, $get ) === fcExec( $listOut, $get ) && fcExec( $listRoot, $get ) === fcExec( $listOut, $get ) );
+}
