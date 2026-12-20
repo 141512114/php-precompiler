@@ -523,5 +523,38 @@ check( '"${x}" außen zählt als Außenwirkung', reasonOf( $v ) === 'aussenwirku
 $v = verdictAt( fragFixture( 'rDollarVarVar', [ 'root.php' => "<?php \$n = 'a'; echo \"\${\$n}\"; require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
 check( '"${$n}" sperrt Fragmente', reasonOf( $v ) === 'seite-scope: $$', reasonOf( $v ) );
 
+echo "\n\033[1mFragment – offene Punkte aus dem Review\033[0m\n";
+
+/*
+ * 1) report.php: Fehlen v6- oder list-Rohdaten, ist der Fragment-Cache nicht
+ *    geprüft. Die Zeile zeigt dann „—“ statt „NEIN“.
+ */
+$resultsDir = $ffBase . '/report-results';
+foreach ( [ 'v3', 'v4', 'v5' ] as $v ) {
+    if ( !is_dir( "$resultsDir/raw/run1/$v" ) ) mkdir( "$resultsDir/raw/run1/$v", 0777, TRUE );
+    foreach ( [ 'flat', 'nested', 'deep' ] as $page ) file_put_contents( "$resultsDir/raw/run1/$v/$page.body", "<p>$page</p>" );
+}
+
+/**
+ * Führt bench/report.php auf einem eigenen Ergebnisordner aus und liefert die Ausgabe.
+ */
+function reportOutput( string $resultsDir ): string
+{
+    $command = 'BENCH_RESULTS_DIR=' . escapeshellarg( $resultsDir ) . ' ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( dirname( __DIR__ ) . '/bench/report.php' ) . ' 2>&1';
+
+    exec( $command, $lines );
+
+    return implode( "\n", $lines );
+}
+
+$report = reportOutput( $resultsDir );
+check( 'report.php: ohne v6- und list-Rohdaten steht beim Fragment-Cache „—“', preg_match( '/Fragment-Cache \(v6, list\):\s+—$/m', $report ) === 1, $report );
+check( 'report.php: alte Seiten bleiben byte-identisch', preg_match( '/Output byte-identisch:\s+ja$/m', $report ) === 1, $report );
+check( 'report.php: Ergebnis landet im verlegten Ordner', is_file( "$resultsDir/results.json" ) );
+
+mkdir( "$resultsDir/raw/run1/v6", 0777, TRUE );
+foreach ( [ 'flat', 'nested', 'deep' ] as $page ) file_put_contents( "$resultsDir/raw/run1/v6/$page.body", "<p>anders</p>" );
+check( 'report.php: abweichende v6-Ausgabe bleibt „NEIN“', preg_match( '/Fragment-Cache \(v6, list\):\s+NEIN$/m', reportOutput( $resultsDir ) ) === 1 );
+
 // Temporäre Projekte wieder entfernen
 exec( 'rm -rf ' . escapeshellarg( $ffBase ) );

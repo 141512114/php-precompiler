@@ -21,6 +21,8 @@ bash bench/run.sh 2000 100 5 # Requests je Messpunkt, Warmup, Durchgänge
 | `bench/results/environment.json` | PHP-Version, Requestzahl, Zeitpunkt |
 | `bench/results/raw/runN/` | Rohdaten, eine NDJSON-Zeile je Request |
 
+`report.php` lässt sich auch allein auf einem anderen Ordner ausführen: `BENCH_RESULTS_DIR=<ordner> php bench/report.php` liest `<ordner>/raw/` und schreibt die Ergebnisse dorthin. Fehlen v6- oder list-Rohdaten, steht beim Fragment-Cache „—“ statt „ja“ oder „NEIN“.
+
 ## Was in `platzhalter.txt` steht
 
 Jeder rote Platzhalter aus `Paper_v1.docx` hat dort einen Wert. Neben den
