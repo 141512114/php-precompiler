@@ -523,5 +523,79 @@ check( '"${x}" außen zählt als Außenwirkung', reasonOf( $v ) === 'aussenwirku
 $v = verdictAt( fragFixture( 'rDollarVarVar', [ 'root.php' => "<?php \$n = 'a'; echo \"\${\$n}\"; require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
 check( '"${$n}" sperrt Fragmente', reasonOf( $v ) === 'seite-scope: $$', reasonOf( $v ) );
 
+echo "\n\033[1mFragment – offene Punkte aus dem Review\033[0m\n";
+
+/*
+ * 1) report.php: Fehlen v6- oder list-Rohdaten, ist der Fragment-Cache nicht
+ *    geprüft. Die Zeile zeigt dann „—“ statt „NEIN“.
+ */
+$resultsDir = $ffBase . '/report-results';
+foreach ( [ 'v3', 'v4', 'v5' ] as $v ) {
+    if ( !is_dir( "$resultsDir/raw/run1/$v" ) ) mkdir( "$resultsDir/raw/run1/$v", 0777, TRUE );
+    foreach ( [ 'flat', 'nested', 'deep' ] as $page ) file_put_contents( "$resultsDir/raw/run1/$v/$page.body", "<p>$page</p>" );
+}
+
+/**
+ * Führt bench/report.php auf einem eigenen Ergebnisordner aus und liefert die Ausgabe.
+ */
+function reportOutput( string $resultsDir ): string
+{
+    $command = 'BENCH_RESULTS_DIR=' . escapeshellarg( $resultsDir ) . ' ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( dirname( __DIR__ ) . '/bench/report.php' ) . ' 2>&1';
+
+    exec( $command, $lines );
+
+    return implode( "\n", $lines );
+}
+
+$report = reportOutput( $resultsDir );
+check( 'report.php: ohne v6- und list-Rohdaten steht beim Fragment-Cache „—“', preg_match( '/Fragment-Cache \(v6, list\):\s+—$/m', $report ) === 1, $report );
+check( 'report.php: alte Seiten bleiben byte-identisch', preg_match( '/Output byte-identisch:\s+ja$/m', $report ) === 1, $report );
+check( 'report.php: Ergebnis landet im verlegten Ordner', is_file( "$resultsDir/results.json" ) );
+
+mkdir( "$resultsDir/raw/run1/v6", 0777, TRUE );
+foreach ( [ 'flat', 'nested', 'deep' ] as $page ) file_put_contents( "$resultsDir/raw/run1/v6/$page.body", "<p>anders</p>" );
+check( 'report.php: abweichende v6-Ausgabe bleibt „NEIN“', preg_match( '/Fragment-Cache \(v6, list\):\s+NEIN$/m', reportOutput( $resultsDir ) ) === 1 );
+
+/*
+ * 2) Das Kompilat behält include bzw. require des Originals. Fehlt die Datei
+ *    nach dem Build, warnt include und die Seite läuft weiter.
+ */
+$root = fragFixture( 'oInclude', [ 'root.php' => "<?php include __DIR__ . '/p.php';\necho \"nach\\n\";\n", 'p.php' => "<b>p</b>\n" ] );
+$compiled = fcCompile( $root, fcDir( 'oInclude' ) );
+check( 'Kompilat ruft das Fragment mit include auf', str_contains( (string) file_get_contents( $compiled ), 'static function () { include ' ) );
+unlink( dirname( $root ) . '/p.php' );
+fcDifferential( 'Fehlendes include-Fragment', $root, $compiled, [ [] ] );
+
+$root = fragFixture( 'oRequire', [ 'root.php' => "<?php require __DIR__ . '/p.php';\n", 'p.php' => "<b>p</b>\n" ] );
+check( 'Kompilat ruft ein require-Fragment weiter mit require auf', str_contains( (string) file_get_contents( fcCompile( $root, fcDir( 'oRequire' ) ) ), 'static function () { require ' ) );
+
+/*
+ * 3) Regel B erkennt Umgebungs- und Scope-Funktionen auch als String, etwa als
+ *    Callback oder beim Aufruf über den Namen.
+ */
+foreach ( [
+    'oMapSetlocale'  => [ "array_map( 'setlocale', [ LC_ALL ], [ 'C' ] );", 'seite-umgebung: setlocale' ],
+    'oStringCall'    => [ "'ini_set'( 'precision', '10' );", 'seite-umgebung: ini_set' ],
+    'oDoubleQuoted'  => [ "\$f = \"\\\\INI_SET\"; \$f( 'precision', '10' );", 'seite-umgebung: ini_set' ],
+    'oMapExtract'    => [ "array_map( 'extract', [ [ 'a' => 1 ] ] );", 'seite-scope: extract' ],
+] as $name => [ $code, $expected ] ) {
+    $v = verdictAt( fragFixture( $name, [ 'root.php' => "<?php $code require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
+    check( "Regel B als String: $code", reasonOf( $v ) === $expected, reasonOf( $v ) );
+}
+
+$v = verdictAt( fragFixture( 'oHarmless', [ 'root.php' => "<?php \$css = 'setlocale-hint'; echo \$css; require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
+check( 'Regel B: String, der nur so ähnlich heißt, bleibt harmlos', $v->isFragment(), reasonOf( $v ) );
+
+/*
+ * 4) Die temp-Datei hängt nicht nur an der PID. Threads eines Prozesses teilen
+ *    sich die PID; eine Datei mit dem PID-Namen darf das Schreiben nicht verhindern.
+ */
+$dir    = fcDir( 'oTemp' );
+$target = $dir . '/fragment';
+mkdir( $target . '.tmp' . getmypid() );
+( new ReflectionMethod( \General\Fragment\FragmentCache::class, 'writeAtomic' ) )->invoke( NULL, $target, 'inhalt' );
+check( 'Atomares Schreiben klappt trotz belegtem PID-Namen', @file_get_contents( $target ) === 'inhalt', implode( ',', fcFiles( $dir ) ) );
+check( 'Atomares Schreiben lässt keine temp-Datei liegen', count( fcFiles( $dir ) ) === 2, implode( ',', fcFiles( $dir ) ) );
+
 // Temporäre Projekte wieder entfernen
 exec( 'rm -rf ' . escapeshellarg( $ffBase ) );

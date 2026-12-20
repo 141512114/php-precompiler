@@ -11,8 +11,9 @@
  */
 
 $root    = dirname( __DIR__ );
-$rawDir  = $root . '/bench/results/raw';
-$resDir  = $root . '/bench/results';
+/* BENCH_RESULTS_DIR verlegt Rohdaten und Ausgabe, etwa fuer die Tests. */
+$resDir  = getenv( 'BENCH_RESULTS_DIR' ) ?: $root . '/bench/results';
+$rawDir  = $resDir . '/raw';
 $pages   = [ 'flat', 'nested', 'deep' ];
 $variants = [
     'v1' => 'OPcache aus',
@@ -299,8 +300,17 @@ $kriteriumsVergleich = array_filter(
 );
 $fragmentVergleich = array_diff_key( $identisch, $kriteriumsVergleich );
 
-$alleIdentisch     = !in_array( FALSE, $kriteriumsVergleich, TRUE ) && !in_array( NULL, $kriteriumsVergleich, TRUE );
-$fragmentIdentisch = !in_array( FALSE, $fragmentVergleich, TRUE ) && !in_array( NULL, $fragmentVergleich, TRUE );
+$alleIdentisch = !in_array( FALSE, $kriteriumsVergleich, TRUE ) && !in_array( NULL, $kriteriumsVergleich, TRUE );
+
+/*
+ * Dreiwertig: FALSE bei einer Abweichung, NULL wenn v6- oder list-Rohdaten
+ * fehlen (nicht geprueft), sonst TRUE.
+ */
+$fragmentIdentisch = match ( TRUE ) {
+    in_array( FALSE, $fragmentVergleich, TRUE ) => FALSE,
+    in_array( NULL, $fragmentVergleich, TRUE )  => NULL,
+    default                                     => TRUE,
+};
 
 /* ------------------------------------------------- Einbettungsquote lesen */
 
@@ -572,7 +582,7 @@ printf( "CPU  Fragment-Cache (v6) zu 3: %s %%, Anteil der Obergrenze %s %%  (lis
 echo "     " . $speicherweg . "\n";
 
 printf( "Output byte-identisch:       %s\n", $alleIdentisch ? 'ja' : 'NEIN' );
-printf( "  Fragment-Cache (v6, list):  %s\n", $fragmentIdentisch ? 'ja' : 'NEIN' );
+printf( "  Fragment-Cache (v6, list):  %s\n", match ( $fragmentIdentisch ) { TRUE => 'ja', FALSE => 'NEIN', NULL => '—' } );
 printf( "Kriterium erfuellt:          %s\n", $kriterium[ 'erfuellt' ] ? 'ja' : 'nein' );
 
 if ( $kriterium[ 'hinweis' ] !== NULL ) {

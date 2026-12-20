@@ -227,7 +227,8 @@ class Compiler
      * Die Laufzeitklasse wird an jeder Stelle bei Bedarf geladen, statt in
      * einer Kopfzeile. Das hält bei declare(), namespace und führendem HTML
      * ohne Sonderfälle. Die Zeilenzahl des ersetzten Texts bleibt erhalten,
-     * damit Meldungen der Wurzeldatei dieselben Zeilen nennen.
+     * damit Meldungen der Wurzeldatei dieselben Zeilen nennen. include bleibt
+     * include: Fehlt die Datei nach dem Build, warnt es nur, wie im Original.
      */
     private function fragmentCall( string $source, FileInclude $include, FragmentVerdict $verdict, string $dir ): string
     {
@@ -259,7 +260,7 @@ class Compiler
             . $list( $verdict->getGetKeys() ) . ', '
             . $list( $verdict->getConstants() ) . ', '
             . var_export( $dir, TRUE ) . ', '
-            . 'static function () { require ' . var_export( (string) $verdict->getTarget(), TRUE ) . '; } ); }'
+            . 'static function () { ' . $include->getIncludeType()->value . ' ' . var_export( (string) $verdict->getTarget(), TRUE ) . '; } ); }'
             . str_repeat( "\n", substr_count( $original, "\n" ) )
             . $closeTag;
     }
