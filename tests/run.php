@@ -475,6 +475,53 @@ clearstatcache();
 exec( 'rm -rf ' . escapeshellarg( $cacheDir ) );
 
 ####################################################################
+echo "\n\033[1mCache-Prüfung über mtime und Größe\033[0m\n";
+####################################################################
+
+$fpDir  = sys_get_temp_dir() . '/phppc_fp_test_' . getmypid();
+$fpFile = $fpDir . '/dep.php';
+$fpKey  = $fpDir . '/entry.php';
+mkdir( $fpDir, 0777, TRUE );
+file_put_contents( $fpKey, '<?php' );
+$fpCache = new FileCache( $fpDir . '/cache', 3600 );
+
+// Alter Stand: mtime und Größe gelten, ohne dass der Inhalt gelesen wird.
+file_put_contents( $fpFile, 'aaaa' );
+touch( $fpFile, time() - 60 );
+$fpCache->set( $fpKey, 'x', [ $fpFile => md5( 'aaaa' ) ] );
+file_put_contents( $fpFile, 'bbbb' );
+touch( $fpFile, time() - 60 );
+clearstatcache();
+check( 'Gleiche mtime und Größe: Inhalt wird nicht gehasht', $fpCache->has( $fpKey ) === TRUE );
+
+file_put_contents( $fpFile, 'bbbbb' );
+touch( $fpFile, time() - 60 );
+clearstatcache();
+check( 'Andere Größe: Eintrag verfällt', $fpCache->has( $fpKey ) === FALSE );
+
+// Frisch geänderte Datei: eine Änderung in derselben Sekunde ließe die mtime gleich,
+// deshalb zählt dann nur der Hash.
+file_put_contents( $fpFile, 'cccc' );
+$fpCache->set( $fpKey, 'x', [ $fpFile => md5( 'cccc' ) ] );
+$fpMtime = (int) filemtime( $fpFile );
+file_put_contents( $fpFile, 'dddd' );
+touch( $fpFile, $fpMtime );
+clearstatcache();
+check( 'mtime der laufenden Sekunde: Hash entscheidet', $fpCache->has( $fpKey ) === FALSE );
+
+// Inhalt passt nicht zum Hash aus dem Kompilieren: kein Vertrauen in mtime und Größe.
+file_put_contents( $fpFile, 'eeee' );
+touch( $fpFile, time() - 60 );
+$fpCache->set( $fpKey, 'x', [ $fpFile => md5( 'ffff' ) ] );
+check( 'Später geänderte Datei wird trotz alter mtime erkannt', $fpCache->has( $fpKey ) === FALSE );
+
+// Manifest im alten Format (nur Hash) bleibt lesbar.
+file_put_contents( $fpDir . '/cache/' . md5( (string) realpath( $fpKey ) ) . '.manifest.json', json_encode( [ $fpFile => md5( 'eeee' ) ] ) );
+check( 'Altes Manifest-Format gilt weiter', $fpCache->has( $fpKey ) === TRUE );
+
+exec( 'rm -rf ' . escapeshellarg( $fpDir ) );
+
+####################################################################
 
 echo "\n\033[1mPreload – Aufzeichnung\033[0m\n";
 
