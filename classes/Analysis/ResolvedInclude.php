@@ -15,13 +15,11 @@ final class ResolvedInclude
      * @param string|null $target    Realpath des Ziels, NULL wenn nicht auflösbar.
      * @param string[]    $reasons   Warum unsicher, leer bei sicher.
      * @param string[]    $constants Verwendete Konstanten.
-     * @param string|null $path      Der zusammengesetzte Pfad vor der Dateisuche.
      */
     public function __construct(
         private readonly ?string $target,
         private readonly array   $reasons,
-        private readonly array   $constants,
-        private readonly ?string $path = NULL
+        private readonly array   $constants
     ) {
     }
 
@@ -45,10 +43,5 @@ final class ResolvedInclude
     public function constants(): array
     {
         return $this->constants;
-    }
-
-    public function path(): ?string
-    {
-        return $this->path;
     }
 }

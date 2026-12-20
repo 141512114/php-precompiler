@@ -20,8 +20,10 @@ final class CoverageReport
     /** Die Annahmen, unter denen die Zahlen gelten. */
     private const ASSUMPTIONS
         = [
-            '„Sicher“ gilt relativ zum analysierten Code: Konstanten, die die Umgebung vor der Wurzel setzen könnte (auto_prepend_file, Server-Konfiguration), sind nicht modelliert.',
-            'If/else-Zweige werden nacheinander mit gemeinsamer Tabelle durchlaufen; ein _once-Ziel aus dem ersten Zweig gilt im zweiten als ausgeführt. Das kann die Abdeckung leicht überschätzen.',
+            '„Sicher“ heißt: Der Wert ist im verfolgten Code eindeutig. Nicht modelliert sind Konstanten aus der Umgebung vor der Wurzel (auto_prepend_file, Server-Konfiguration), aus nicht verfolgten Includes (dynamische Pfade, Plugin-Schleifen, nicht gefundene Ziele) und aus define() mit dynamischem Namen; jede davon kann einen als sicher gemeldeten Wert vorher setzen.',
+            'If/else-Zweige werden nacheinander mit gemeinsamer Tabelle durchlaufen: Eine im if definierte Konstante gilt im else als bekannt, und ein _once-Ziel aus dem ersten Zweig gilt im zweiten als ausgeführt. Das kann die Abdeckung über- oder unterschätzen und einen Include fälschlich als sicher melden.',
+            'Was über einen Include aus einem Funktionsrumpf erreicht wird, läuft auf einer Kopie der End-Tabelle: Definitionen dort machen andere Stellen nicht mehrdeutig, und Includes darin gelten nicht als „Include in Funktion“.',
+            'use const wird nicht ausgewertet; je Datei höchstens 64 Durchläufe, danach wird nicht weiter abgestiegen.',
             'Relative Pfade werden erst gegen das Arbeitsverzeichnis der Analyse, dann gegen den Ordner der einbindenden Datei gesucht. PHP nutzt dafür den include_path; das ist nicht modelliert.',
         ];
 

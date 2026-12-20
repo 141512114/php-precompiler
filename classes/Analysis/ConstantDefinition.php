@@ -16,8 +16,6 @@ final class ConstantDefinition
         private readonly ?PathExpression $value,
         private readonly int             $position,
         private readonly int             $line,
-        private readonly bool            $guarded,
-        private readonly bool            $conditional,
         private readonly bool            $inFunction,
         private readonly ?string         $functionName,
         private readonly ?string         $namespace
@@ -47,18 +45,6 @@ final class ConstantDefinition
         return $this->line;
     }
 
-    /** Unter if ( ! defined( 'NAME' ) ) bzw. defined( 'NAME' ) || define( … ). */
-    public function guarded(): bool
-    {
-        return $this->guarded;
-    }
-
-    /** In einer anderen Bedingung (if/else/switch …). */
-    public function conditional(): bool
-    {
-        return $this->conditional;
-    }
-
     /** Im Rumpf einer Funktion, Methode oder Closure. */
     public function inFunction(): bool
     {
@@ -78,15 +64,11 @@ final class ConstantDefinition
     }
 
     /**
-     * Die Art für die ConstantTable.
+     * Die Art für die ConstantTable. Ob die Definition unter einem Guard oder in
+     * einer Bedingung steht, ändert die Regel nicht (erster Wert gilt).
      */
     public function kind(): string
     {
-        return match ( TRUE ) {
-            $this->inFunction  => ConstantTable::KIND_FUNCTION,
-            $this->guarded     => ConstantTable::KIND_GUARDED,
-            $this->conditional => ConstantTable::KIND_CONDITIONAL,
-            default            => ConstantTable::KIND_TOP,
-        };
+        return $this->inFunction ? ConstantTable::KIND_FUNCTION : ConstantTable::KIND_TOP;
     }
 }
