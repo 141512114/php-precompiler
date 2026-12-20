@@ -39,7 +39,10 @@ N="${1:-500}"
 WARMUP="${2:-50}"
 REPEATS="${3:-3}"
 RAWROOT="$ROOT/bench/results/raw"
-FRAG="$ROOT/bench/results/fragment-cache"
+# BENCH_FRAG_DIR legt den Cache woanders hin, etwa auf das Dateisystem des
+# Containers statt in den vom Mac eingehaengten Projektordner. build.sh und
+# run.sh muessen denselben Wert sehen, der Pfad steht im Kompilat.
+FRAG="${BENCH_FRAG_DIR:-$ROOT/bench/results/fragment-cache}"
 
 PAGES=( flat nested deep )
 

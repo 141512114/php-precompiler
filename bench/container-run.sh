@@ -20,6 +20,9 @@ N="${1:-2000}"
 W="${2:-100}"
 R="${3:-5}"
 
+# Cache-Verzeichnis des Fragment-Caches im Container, siehe build.sh
+FRAGENV="${BENCH_FRAG_DIR:+BENCH_FRAG_DIR=$BENCH_FRAG_DIR}"
+
 if ! command -v container >/dev/null 2>&1; then
     echo "Das Werkzeug 'container' wurde nicht gefunden."
     exit 1
@@ -32,13 +35,13 @@ if ! container ls 2>/dev/null | grep -q "$CONTAINER"; then
 fi
 
 echo "== Kompilate und Obergrenze bauen =="
-container exec "$CONTAINER" bash -lc "cd $WORKDIR && bash bench/build.sh"
+container exec "$CONTAINER" bash -lc "cd $WORKDIR && $FRAGENV bash bench/build.sh"
 
 echo
 echo "== Messreihe: $N Requests, $W Warmup, $R Durchgaenge =="
 echo "   Dauer je nach Maschine rund 8 bis 15 Minuten."
 echo
-container exec "$CONTAINER" bash -lc "cd $WORKDIR && bash bench/run.sh $N $W $R"
+container exec "$CONTAINER" bash -lc "cd $WORKDIR && $FRAGENV bash bench/run.sh $N $W $R"
 
 echo
 echo "Fertig. Ergebnisse:"
