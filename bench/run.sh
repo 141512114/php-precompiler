@@ -7,6 +7,11 @@
 #   3  OPcache an + Preloading              Quellkorpus   <- Referenz des Kriteriums
 #   4  OPcache an + Preloading + Precompiler  Kompilat
 #   5  Obergrenze: PHP gibt nur noch das fertige Ergebnis aus  vorgerendert
+#   6  OPcache an + Preloading + Fragment-Cache  Kompilat mit --fragments
+#
+# list.php laeuft danach in jedem Durchgang getrennt unter der festen URL
+# list.php?page=3, nur mit den Varianten 3 bis 6 und eigenen Preload-Listen.
+# Rohdaten dafuer unter results/raw/runN/list/.
 #
 # Variante 5 ist keine Implementierung, sondern eine Schranke. Sie beziffert,
 # was vollstaendige Ergebnis-Wiederverwendung hoechstens einsparen koennte -
@@ -34,13 +39,25 @@ N="${1:-500}"
 WARMUP="${2:-50}"
 REPEATS="${3:-3}"
 RAWROOT="$ROOT/bench/results/raw"
+# Standard ist /tmp, also das Dateisystem des Containers. Im vom Mac
+# eingehaengten Projektordner ging jeder Dateizugriff ueber die Grenze zur VM
+# und hat Variante 6 um rund 0,08 ms je Request verfaelscht (Messung 20.12.).
+# BENCH_FRAG_DIR legt den Cache woanders hin. build.sh und run.sh muessen
+# denselben Wert sehen, der Pfad steht im Kompilat.
+FRAG="${BENCH_FRAG_DIR:-/tmp/phppc-fragment-cache}"
 
 PAGES=( flat nested deep )
+
+# Von run_variant gelesen: Seiten, Query-String und Unterordner der Rohdaten.
+# Fuer list.php werden sie umgestellt.
+CUR_PAGES=( "${PAGES[@]}" )
+QUERY=""
+SUB=""
 
 command -v php >/dev/null || { echo "php nicht gefunden."; exit 1; }
 php -r 'exit(extension_loaded("curl")?0:1);' || { echo "PHP-Erweiterung curl fehlt."; exit 1; }
 
-for d in app-compiled app-static; do
+for d in app-compiled app-static app-fragments; do
     if [ ! -d "$ROOT/bench/$d" ]; then
         echo "bench/$d fehlt - erst 'bash bench/build.sh' ausfuehren."
         exit 1
@@ -77,16 +94,22 @@ if [ "$( id -u )" -eq 0 ]; then
     PRELOAD_USER="-d opcache.preload_user=$( id -un )"
 fi
 
+# Leert das Cache-Verzeichnis des Fragment-Caches. Der Warmup fuellt es neu.
+reset_fragment_cache () {
+    rm -rf "$FRAG"
+    mkdir -p "$FRAG"
+}
+
 run_variant () {
     local id="$1" docroot="$2"; shift 2
     local flags=( "$@" )
-    local dir="$RAWROOT/run$RUN/$id"
+    local dir="$RAWROOT/run$RUN/$SUB$id"
 
     mkdir -p "$dir"
     echo ""
     echo "  Variante $id  (docroot: ${docroot#$ROOT/})"
 
-    for page in "${PAGES[@]}"; do
+    for page in "${CUR_PAGES[@]}"; do
 
         local probe="$dir/$page.probe.ndjson"
         : > "$probe"
@@ -116,8 +139,16 @@ run_variant () {
 
         printf '    %-8s' "$page"
         php "$ROOT/bench/drive.php" \
-            "http://127.0.0.1:$PORT/$page.php" "$N" "$WARMUP" \
+            "http://127.0.0.1:$PORT/$page.php$QUERY" "$N" "$WARMUP" \
             "$dir/$page.wall.ndjson" "$dir/$page.body"
+
+        # Ohne Dateien im Cache haette Variante 6 still ohne Cache gemessen.
+        if [ "$docroot" = "$ROOT/bench/app-fragments" ] && [ -z "$( ls -A "$FRAG" )" ]; then
+            echo ""
+            echo "  Fragment-Cache ist nach dem Warmup leer ($FRAG). Abbruch."
+            kill "$pid" 2>/dev/null || true
+            exit 1
+        fi
 
         # Die Warmup-Requests haben ebenfalls Sondenzeilen geschrieben; sie
         # gehoeren nicht in die Auswertung und werden hier abgeschnitten.
@@ -141,6 +172,21 @@ for RUN in $( seq 1 "$REPEATS" ); do
     run_variant v3 "$ROOT/bench/app"          $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload.php"
     run_variant v4 "$ROOT/bench/app-compiled" $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-compiled.php"
     run_variant v5 "$ROOT/bench/app-static"   $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-static.php"
+    reset_fragment_cache
+    run_variant v6 "$ROOT/bench/app-fragments" $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-fragments.php"
+
+    echo ""
+    echo "  -- list.php?page=3 --"
+
+    CUR_PAGES=( list ); QUERY="?page=3"; SUB="list/"
+
+    run_variant v3 "$ROOT/bench/app"          $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-list.php"
+    run_variant v4 "$ROOT/bench/app-compiled" $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-list-compiled.php"
+    run_variant v5 "$ROOT/bench/app-static"   $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-list-static.php"
+    reset_fragment_cache
+    run_variant v6 "$ROOT/bench/app-fragments" $OPC_ON $PRELOAD_USER -d opcache.preload="$ROOT/bench/preload-list-fragments.php"
+
+    CUR_PAGES=( "${PAGES[@]}" ); QUERY=""; SUB=""
 
 done
 

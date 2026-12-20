@@ -4,6 +4,7 @@ namespace General\Compile;
 
 use General\Analysis\SafetyReport;
 use General\File\Include\FileInclude;
+use General\Fragment\FragmentVerdict;
 
 /**
  * Ergebnis eines Kompilierlaufs.
@@ -26,6 +27,9 @@ class CompileResult
 
     /** @var array<int, array{file: string, include: FileInclude, report: SafetyReport}> */
     private array $skipped = [];
+
+    /** @var list<array{file: string, include: FileInclude, verdict: FragmentVerdict}> */
+    private array $fragments = [];
 
     /**
      * Enthält das Ergebnis eingebackene absolute Pfade?
@@ -95,7 +99,7 @@ class CompileResult
         $this->content  = $content;
         $this->validity = NULL;
 
-        $this->status = $this->inlined === []
+        $this->status = $this->inlined === [] && $this->fragments === []
             ? CompileStatus::UNCHANGED
             : CompileStatus::COMPILED;
     }
@@ -113,6 +117,21 @@ class CompileResult
     public function addSkipped( string $file, FileInclude $include, SafetyReport $report ): void
     {
         $this->skipped[] = [ 'file' => $file, 'include' => $include, 'report' => $report ];
+    }
+
+    /**
+     * Ein Include, der durch einen Aufruf des Fragment-Caches ersetzt wurde.
+     *
+     * Der Ersatz enthält absolute Pfade (Zieldatei, Laufzeitklasse, Cache-Verzeichnis),
+     * das Kompilat ist damit an seinen Ort gebunden.
+     */
+    public function addFragment( string $file, FileInclude $include, FragmentVerdict $verdict ): void
+    {
+        $this->fragments[] = [ 'file' => $file, 'include' => $include, 'verdict' => $verdict ];
+
+        $this->setBoundToPath( TRUE );
+
+        foreach ( $verdict->getFiles() as $path ) $this->addDependency( $path );
     }
 
     /**
@@ -213,6 +232,9 @@ class CompileResult
         // Was eingebettet worden wäre, gilt jetzt als belassen
         $this->skipped = array_merge( $this->skipped, $this->inlined );
         $this->inlined = [];
+
+        // Die Quelle enthält keine Aufrufe des Fragment-Caches
+        $this->fragments = [];
     }
 
     ####################################
@@ -245,5 +267,11 @@ class CompileResult
     public function getSkipped(): array
     {
         return $this->skipped;
+    }
+
+    /** @return list<array{file: string, include: FileInclude, verdict: FragmentVerdict}> */
+    public function getFragments(): array
+    {
+        return $this->fragments;
     }
 }
