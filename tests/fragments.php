@@ -556,5 +556,18 @@ mkdir( "$resultsDir/raw/run1/v6", 0777, TRUE );
 foreach ( [ 'flat', 'nested', 'deep' ] as $page ) file_put_contents( "$resultsDir/raw/run1/v6/$page.body", "<p>anders</p>" );
 check( 'report.php: abweichende v6-Ausgabe bleibt „NEIN“', preg_match( '/Fragment-Cache \(v6, list\):\s+NEIN$/m', reportOutput( $resultsDir ) ) === 1 );
 
+/*
+ * 2) Das Kompilat behält include bzw. require des Originals. Fehlt die Datei
+ *    nach dem Build, warnt include und die Seite läuft weiter.
+ */
+$root = fragFixture( 'oInclude', [ 'root.php' => "<?php include __DIR__ . '/p.php';\necho \"nach\\n\";\n", 'p.php' => "<b>p</b>\n" ] );
+$compiled = fcCompile( $root, fcDir( 'oInclude' ) );
+check( 'Kompilat ruft das Fragment mit include auf', str_contains( (string) file_get_contents( $compiled ), 'static function () { include ' ) );
+unlink( dirname( $root ) . '/p.php' );
+fcDifferential( 'Fehlendes include-Fragment', $root, $compiled, [ [] ] );
+
+$root = fragFixture( 'oRequire', [ 'root.php' => "<?php require __DIR__ . '/p.php';\n", 'p.php' => "<b>p</b>\n" ] );
+check( 'Kompilat ruft ein require-Fragment weiter mit require auf', str_contains( (string) file_get_contents( fcCompile( $root, fcDir( 'oRequire' ) ) ), 'static function () { require ' ) );
+
 // Temporäre Projekte wieder entfernen
 exec( 'rm -rf ' . escapeshellarg( $ffBase ) );
