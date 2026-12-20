@@ -504,6 +504,19 @@ final class FragmentAnalyzer
                 return new FragmentReason( FragmentReason::SEITE_SCOPE, '$$' );
             }
 
+            // Funktionsname als String: Callback ('setlocale' in array_map) oder
+            // Aufruf über den Namen ('ini_set'(…)). Wohin der String geht, prüft
+            // die Analyse nicht, deshalb zählt jeder String mit genau diesem Namen.
+            if ( $token->is( T_CONSTANT_ENCAPSED_STRING ) ) {
+
+                $reason = $this->checkFunctionName( $this->stringValue( $token->text ) );
+
+                if ( $reason !== NULL ) return $reason;
+
+                continue;
+
+            }
+
             if ( $token->is( T_VARIABLE ) ) {
 
                 if ( $token->text === '$GLOBALS' ) return new FragmentReason( FragmentReason::SEITE_SCOPE, '$GLOBALS' );
@@ -519,17 +532,54 @@ final class FragmentAnalyzer
 
             $name = strtolower( ltrim( $token->text, '\\' ) );
 
-            if ( in_array( $name, self::SCOPE_FUNCTIONS, TRUE ) ) return new FragmentReason( FragmentReason::SEITE_SCOPE, $name );
+            if ( $name === 'parse_str' ) {
 
-            if ( $name === 'parse_str' && $this->argumentCount( $tokens, $i + 1 ) < 2 ) {
-                return new FragmentReason( FragmentReason::SEITE_SCOPE, $name );
+                if ( $this->argumentCount( $tokens, $i + 1 ) < 2 ) return new FragmentReason( FragmentReason::SEITE_SCOPE, $name );
+
+                continue;
+
             }
 
-            if ( in_array( $name, self::ENVIRONMENT_FUNCTIONS, TRUE ) ) return new FragmentReason( FragmentReason::SEITE_UMGEBUNG, $name );
+            $reason = $this->checkFunctionName( $name );
+
+            if ( $reason !== NULL ) return $reason;
 
         }
 
         return NULL;
+    }
+
+    /**
+     * Regel B für einen Funktionsnamen, direkt aufgerufen oder als String.
+     *
+     * parse_str zählt als String immer: Über einen Callback ist die Zahl der
+     * Argumente nicht zu sehen.
+     */
+    private function checkFunctionName( string $name ): ?FragmentReason
+    {
+        $name = strtolower( ltrim( $name, '\\' ) );
+
+        if ( $name === 'parse_str' || in_array( $name, self::SCOPE_FUNCTIONS, TRUE ) ) {
+            return new FragmentReason( FragmentReason::SEITE_SCOPE, $name );
+        }
+
+        if ( in_array( $name, self::ENVIRONMENT_FUNCTIONS, TRUE ) ) return new FragmentReason( FragmentReason::SEITE_UMGEBUNG, $name );
+
+        return NULL;
+    }
+
+    /**
+     * Wert eines String-Literals ohne Variablen, so wie PHP ihn liest.
+     */
+    private function stringValue( string $literal ): string
+    {
+        $literal = ltrim( $literal, 'bB' );
+        $body    = substr( $literal, 1, -1 );
+
+        // Einfache Anführungszeichen kennen nur \' und \\
+        if ( str_starts_with( $literal, "'" ) ) return strtr( $body, [ "\\'" => "'", '\\\\' => '\\' ] );
+
+        return stripcslashes( $body );
     }
 
     /**

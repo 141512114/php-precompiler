@@ -569,5 +569,22 @@ fcDifferential( 'Fehlendes include-Fragment', $root, $compiled, [ [] ] );
 $root = fragFixture( 'oRequire', [ 'root.php' => "<?php require __DIR__ . '/p.php';\n", 'p.php' => "<b>p</b>\n" ] );
 check( 'Kompilat ruft ein require-Fragment weiter mit require auf', str_contains( (string) file_get_contents( fcCompile( $root, fcDir( 'oRequire' ) ) ), 'static function () { require ' ) );
 
+/*
+ * 3) Regel B erkennt Umgebungs- und Scope-Funktionen auch als String, etwa als
+ *    Callback oder beim Aufruf über den Namen.
+ */
+foreach ( [
+    'oMapSetlocale'  => [ "array_map( 'setlocale', [ LC_ALL ], [ 'C' ] );", 'seite-umgebung: setlocale' ],
+    'oStringCall'    => [ "'ini_set'( 'precision', '10' );", 'seite-umgebung: ini_set' ],
+    'oDoubleQuoted'  => [ "\$f = \"\\\\INI_SET\"; \$f( 'precision', '10' );", 'seite-umgebung: ini_set' ],
+    'oMapExtract'    => [ "array_map( 'extract', [ [ 'a' => 1 ] ] );", 'seite-scope: extract' ],
+] as $name => [ $code, $expected ] ) {
+    $v = verdictAt( fragFixture( $name, [ 'root.php' => "<?php $code require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
+    check( "Regel B als String: $code", reasonOf( $v ) === $expected, reasonOf( $v ) );
+}
+
+$v = verdictAt( fragFixture( 'oHarmless', [ 'root.php' => "<?php \$css = 'setlocale-hint'; echo \$css; require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
+check( 'Regel B: String, der nur so ähnlich heißt, bleibt harmlos', $v->isFragment(), reasonOf( $v ) );
+
 // Temporäre Projekte wieder entfernen
 exec( 'rm -rf ' . escapeshellarg( $ffBase ) );
