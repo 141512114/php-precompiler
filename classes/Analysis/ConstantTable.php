@@ -21,10 +21,8 @@ namespace General\Analysis;
  */
 final class ConstantTable
 {
-    public const KIND_TOP         = 'top';
-    public const KIND_GUARDED     = 'guarded';
-    public const KIND_CONDITIONAL = 'conditional';
-    public const KIND_FUNCTION    = 'function';
+    public const KIND_TOP      = 'top';
+    public const KIND_FUNCTION = 'function';
 
     /** Platzhalter für „Wert unbekannt“ in Wertemengen. */
     private const UNKNOWN = "\0?";
@@ -56,7 +54,7 @@ final class ConstantTable
      * Regeln (Spec vom 29.11.2026):
      *   - noch nicht definiert: setzen
      *   - schon definiert: der erste Wert bleibt, ein abweichender macht die
-     *     Konstante mehrdeutig (top, guarded und conditional gleich)
+     *     Konstante mehrdeutig, auch unter einem Guard oder in einer Bedingung
      *   - KIND_FUNCTION: nur Kandidatin, der Zeitpunkt ist unbekannt
      *
      * @param string|null                        $value  NULL = Wert nicht auswertbar.
@@ -177,25 +175,6 @@ final class ConstantTable
         }
 
         return $reasons;
-    }
-
-    /**
-     * Stabiler Hash über Wert, Definiert-Status und Mehrdeutigkeit der genannten
-     * Konstanten.
-     *
-     * @param string[] $names
-     */
-    public function fingerprint( array $names, ?string $namespace ): string
-    {
-        $state = [];
-
-        foreach ( $names as $name ) {
-            $state[ $name ] = [ $this->state( $name, $namespace ), $this->isAmbiguous( $name, $namespace ) ];
-        }
-
-        ksort( $state );
-
-        return md5( serialize( $state ) );
     }
 
     /**

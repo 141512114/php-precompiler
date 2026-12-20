@@ -119,12 +119,12 @@ $t->define( 'A', '2', ConstantTable::KIND_TOP, 'b.php:3' );
 check( 'Erster Wert gewinnt, Abweichung ist mehrdeutig', $t->lookup( 'A', NULL ) === '1' && $t->isAmbiguous( 'A', NULL ) && reasonsContain( $t->reasons( 'A', NULL ), 'b.php:3' ) );
 
 $t->define( 'B', 'x', ConstantTable::KIND_TOP, 'a.php:2' );
-$t->define( 'B', 'x', ConstantTable::KIND_GUARDED, 'a.php:4' );
+$t->define( 'B', 'x', ConstantTable::KIND_TOP, 'a.php:4' );
 check( 'Gleicher Wert bleibt eindeutig', !$t->isAmbiguous( 'B', NULL ) );
 
 $t->define( 'B2', 'x', ConstantTable::KIND_TOP, 'a.php:5' );
-$t->define( 'B2', 'y', ConstantTable::KIND_GUARDED, 'a.php:6' );
-check( 'Guarded bei schon definiert behält ersten Wert', $t->lookup( 'B2', NULL ) === 'x' && $t->isAmbiguous( 'B2', NULL ) );
+$t->define( 'B2', 'y', ConstantTable::KIND_TOP, 'a.php:6' );
+check( 'Spätere Definition (etwa unter einem Guard) behält ersten Wert', $t->lookup( 'B2', NULL ) === 'x' && $t->isAmbiguous( 'B2', NULL ) );
 
 $t->define( 'C', '2', ConstantTable::KIND_FUNCTION, 'f.php:1' );
 $notDefined = !$t->isDefined( 'C', NULL );
@@ -141,14 +141,6 @@ check( 'Wert unbekannt ist definiert, aber lookup NULL', $t->isDefined( 'E', NUL
 
 $t->define( 'F', '/x/', ConstantTable::KIND_TOP, 'a.php:11', [ [ 'A', NULL ] ] );
 check( 'Abgeleitet von mehrdeutiger Konstante ist mehrdeutig', $t->isAmbiguous( 'F', NULL ) && reasonsContain( $t->reasons( 'F', NULL ), 'abgeleitet' ) );
-
-$t1 = new ConstantTable();
-$t2 = new ConstantTable();
-$t3 = new ConstantTable();
-$t1->define( 'X', 'a', ConstantTable::KIND_TOP, '-' );
-$t2->define( 'X', 'b', ConstantTable::KIND_TOP, '-' );
-$t3->define( 'X', 'a', ConstantTable::KIND_TOP, '-' );
-check( 'Fingerprint ändert sich mit dem Wert', $t1->fingerprint( [ 'X' ], NULL ) !== $t2->fingerprint( [ 'X' ], NULL ) && $t1->fingerprint( [ 'X' ], NULL ) === $t3->fingerprint( [ 'X' ], NULL ) );
 
 $t4 = new ConstantTable();
 $t4->beginReadLog();
@@ -199,10 +191,7 @@ foreach ( $facts->getEvents() as $event ) {
 
 $kinds = array_map( static fn( $ev ) => $ev instanceof ConstantDefinition ? 'def:' . $ev->name() : 'inc', array_slice( $facts->getEvents(), 0, 4 ) );
 check( 'define und const in Reihenfolge mit Includes', $kinds === [ 'def:A', 'inc', 'def:B', 'def:C' ], implode( ',', $kinds ) );
-check( 'Guarded erkannt mit und ohne Klammern', $defs[ 'D@5' ]->guarded() && $defs[ 'E@6' ]->guarded() && !$defs[ 'E@6' ]->conditional() );
-check( 'else eines Guards ist conditional', isset( $defs[ 'E@6' ] ) && count( array_filter( $facts->getEvents(), static fn( $ev ) => $ev instanceof ConstantDefinition && $ev->name() === 'E' && !$ev->guarded() && $ev->conditional() ) ) === 1 );
-check( 'defined() || define() ist guarded', $defs[ 'F@7' ]->guarded() );
-check( 'Anderer Name im defined() ist nur conditional', !$defs[ 'G@8' ]->guarded() && $defs[ 'G@8' ]->conditional() );
+check( 'Definitionen unter Guards und in Bedingungen erkannt', isset( $defs[ 'D@5' ], $defs[ 'E@6' ], $defs[ 'F@7' ], $defs[ 'G@8' ] ) && count( array_filter( $facts->getEvents(), static fn( $ev ) => $ev instanceof ConstantDefinition && $ev->name() === 'E' ) ) === 2 );
 check( 'define in Funktion gehört zum Funktionsrumpf', isset( $facts->getFunctionEvents()[ 'wp_initial_constants' ] ) && count( $facts->getFunctionEvents()[ 'wp_initial_constants' ] ) === 2 && !isset( $defs[ 'J@12' ] ) );
 check( 'define in Methode ist verwaist', count( $facts->getOrphanFunctionEvents() ) === 1 );
 check( 'Klassenkonstante, Methodenaufruf und use const sind keine Definitionen', !isset( $defs[ 'L@13' ] ) && !isset( $defs[ 'N@14' ] ) && !isset( $defs[ 'BAZ@15' ] ) );
@@ -465,7 +454,7 @@ check( 'Coverage zählt gefunden, fehlend, zusätzlich', $report->recorded() ===
 check( 'Quote stimmt', abs( $report->ratio() - 0.8 ) < 1e-9 );
 check( 'Unsicher erreichte Datei zählt als unsafe', $report->foundUnsafe() === 1 && $report->foundSafe() === 3 );
 check( 'Lückengründe nennen den dynamischen Pfad', reasonsContain( array_keys( $report->gapReasons() ), 'Variable $plugin' ) );
-check( 'Annahmen stehen im Bericht', count( $report->assumptions() ) === 3 && $report->toArray()[ 'mode' ] === 'static' );
+check( 'Annahmen stehen im Bericht', count( $report->assumptions() ) === 5 && $report->toArray()[ 'mode' ] === 'static' );
 
 $reportFile = $cfBase . '/coverage.json';
 exec( $phppc . ' coverage ' . escapeshellarg( $root ) . ' ' . escapeshellarg( $cfBase . '/coverage-rec' ) . ' --report=' . escapeshellarg( $reportFile ) . ' 2>&1', $covOut, $covExit );

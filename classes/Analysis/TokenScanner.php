@@ -282,9 +282,7 @@ class TokenScanner
 
         if ( $name === '' ) return;
 
-        $guarded = $state->currentGuard() === $name || $this->isGuardedByDefinedOr( $tokens, $i, $name );
-
-        $this->addEvent( $this->buildDefinition( $name, $arguments[ 1 ], $token, $state, $guarded ), $state );
+        $this->addEvent( $this->buildDefinition( $name, $arguments[ 1 ], $token, $state ), $state );
     }
 
     /**
@@ -340,7 +338,7 @@ class TokenScanner
 
             $name = $namespace !== NULL ? "$namespace\\{$nameToken->text}" : $nameToken->text;
 
-            $this->addEvent( $this->buildDefinition( $name, $value, $nameToken, $state, FALSE ), $state );
+            $this->addEvent( $this->buildDefinition( $name, $value, $nameToken, $state ), $state );
 
             if ( $j >= $count || $tokens[ $j ]->text !== ',' ) return;
 
@@ -352,7 +350,7 @@ class TokenScanner
     /**
      * @param PhpToken[] $valueTokens
      */
-    private function buildDefinition( string $name, array $valueTokens, PhpToken $at, ScannerState $state, bool $guarded ): ConstantDefinition
+    private function buildDefinition( string $name, array $valueTokens, PhpToken $at, ScannerState $state ): ConstantDefinition
     {
         $expression = PathExpression::fromTokens( $valueTokens );
 
@@ -361,42 +359,10 @@ class TokenScanner
             value:        $expression->isStatic() ? $expression : NULL,
             position:     $at->pos,
             line:         $at->line,
-            guarded:      $guarded,
-            conditional:  $guarded ? $state->isInConditionalBeyondGuard() : $state->isInConditional(),
             inFunction:   $state->isInFunction(),
             functionName: $state->currentFunctionName(),
             namespace:    $state->currentNamespace()
         );
-    }
-
-    /**
-     * Steht vor define() ein defined( 'NAME' ) || bzw. defined( 'NAME' ) or?
-     *
-     * @param PhpToken[] $tokens
-     */
-    private function isGuardedByDefinedOr( array $tokens, int $i, string $name ): bool
-    {
-        $expected = [ [ T_BOOLEAN_OR, T_LOGICAL_OR ], ')', T_CONSTANT_ENCAPSED_STRING, '(', 'defined' ];
-        $j        = $i;
-
-        foreach ( $expected as $slot ) {
-
-            $token = $this->previousSignificant( $tokens, $j, $j );
-
-            if ( $token === NULL ) return FALSE;
-
-            $ok = match ( TRUE ) {
-                is_array( $slot )                       => in_array( $token->id, $slot, TRUE ),
-                $slot === T_CONSTANT_ENCAPSED_STRING    => $token->id === $slot && ltrim( $this->unquote( $token->text ), '\\' ) === $name,
-                $slot === 'defined'                     => strcasecmp( ltrim( $token->text, '\\' ), 'defined' ) === 0,
-                default                                 => $token->text === $slot,
-            };
-
-            if ( !$ok ) return FALSE;
-
-        }
-
-        return TRUE;
     }
 
     /**
@@ -692,33 +658,6 @@ class TokenScanner
         return '';
     }
 
-    /**
-     * Liest NAME aus einem Kopf der Form ( ! defined( 'NAME' ) ).
-     *
-     * @param PhpToken[] $tokens
-     * @param int        $i Index von if/elseif.
-     */
-    private function matchNotDefinedHeader( array $tokens, int $i ): ?string
-    {
-        $significant = [];
-
-        for ( $j = $i + 1, $count = count( $tokens ); $j < $count && count( $significant ) < 7; $j++ ) {
-
-            if ( !$tokens[ $j ]->isIgnorable() ) $significant[] = $tokens[ $j ];
-
-        }
-
-        if ( count( $significant ) < 7 ) return NULL;
-
-        [ $open, $not, $defined, $open2, $literal, $close2, $close ] = $significant;
-
-        if ( $open->text !== '(' || $not->text !== '!' || $open2->text !== '(' || $close2->text !== ')' || $close->text !== ')' ) return NULL;
-
-        if ( strcasecmp( ltrim( $defined->text, '\\' ), 'defined' ) !== 0 || $literal->id !== T_CONSTANT_ENCAPSED_STRING ) return NULL;
-
-        return ltrim( $this->unquote( $literal->text ), '\\' );
-    }
-
     ####################################
     # Struktur-Verfolgung
     ####################################
@@ -775,11 +714,6 @@ class TokenScanner
 
         if ( in_array( $token->id, self::CONDITIONAL_WITH_HEADER, TRUE ) ) {
             $state->beginPending( ScannerState::KIND_CONDITIONAL, TRUE );
-
-            if ( $token->id === T_IF || $token->id === T_ELSEIF ) {
-                $state->pendingGuard = $this->matchNotDefinedHeader( $tokens, $i );
-            }
-
             $state->resetStatement();
             return;
         }
