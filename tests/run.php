@@ -218,6 +218,7 @@ $negativeCases = [
     '*_once mit unbekanntem Ziel im Graph' => [ 'dynamicOnce/root.php', 'unbekanntem Ziel' ],
     'Zieldatei deklariert eine Funktion' => [ 'hoisting/root.php',      'ersten Zeile' ],
     'relatives Include in der Zieldatei' => [ 'relativeNested/root.php', 'relativ' ],
+    'require, danach require_once derselben Datei' => [ 'requireThenOnce/root.php', 'mehrfach' ],
 ];
 
 foreach ( $negativeCases as $label => [ $file, $needle ] ) {

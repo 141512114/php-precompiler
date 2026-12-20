@@ -21,6 +21,9 @@ class InlineSafetyChecker
 
     private ?bool $unknownOnce = NULL;
 
+    /** @var array<string, true> Ziele, die mindestens ein *_once lädt. */
+    private array $onceTargets = [];
+
     public function __construct( IncludeGraph $graph )
     {
         $this->graph = $graph;
@@ -96,7 +99,9 @@ class InlineSafetyChecker
 
         // ---- 6. *_once darf nur einmal erreicht werden ----
 
-        if ( $include->isOnce() && $this->graph->getReferenceCount( $target ) > 1 ) {
+        // Auch ein schlichtes require zählt, wenn dieselbe Datei woanders per *_once
+        // geladen wird: Eingebettet fehlt sie in get_included_files() und liefe doppelt.
+        if ( ( $include->isOnce() || $this->isOnceTarget( $target ) ) && $this->graph->getReferenceCount( $target ) > 1 ) {
             $blockers[] = 'Zieldatei wird mehrfach eingebunden (' . $this->graph->getReferenceCount( $target ) . 'x); die *_once-Semantik ginge beim Einbetten verloren.';
         }
 
@@ -216,17 +221,31 @@ class InlineSafetyChecker
     {
         if ( $this->unknownOnce !== NULL ) return $this->unknownOnce;
 
+        $this->unknownOnce = FALSE;
+
         foreach ( $this->graph->getAllIncludes() as $includes ) {
 
             foreach ( $includes as $include ) {
 
-                if ( $include->isOnce() && $this->graph->resolveTarget( $include ) === NULL ) return $this->unknownOnce = TRUE;
+                if ( !$include->isOnce() ) continue;
+
+                $target = $this->graph->resolveTarget( $include );
+
+                if ( $target === NULL ) $this->unknownOnce = TRUE;
+                else $this->onceTargets[ $target ] = TRUE;
 
             }
 
         }
 
-        return $this->unknownOnce = FALSE;
+        return $this->unknownOnce;
+    }
+
+    private function isOnceTarget( string $target ): bool
+    {
+        $this->hasUnknownOnceInclude();
+
+        return isset( $this->onceTargets[ $target ] );
     }
 
     /**
