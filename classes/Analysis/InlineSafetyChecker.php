@@ -163,6 +163,24 @@ class InlineSafetyChecker
             $blockers[] = 'Zieldatei deklariert einen anderen Namespace als die einbettende Datei.';
         }
 
+        // use gilt pro Datei: Eingebettet sähe die Zieldatei die Importe der
+        // einbettenden Datei, und zwei gleiche Kurznamen wären ein Compile-Fehler.
+        if ( $facts->hasUseImports() || $ownerFacts?->hasUseImports() ) {
+            $blockers[] = 'Zieldatei oder einbettende Datei importiert Namen per use — eingebettet gälten die Importe der anderen Datei mit.';
+        }
+
+        // Zwei gleiche Sprungmarken in einer Datei sind ein Compile-Fehler, den
+        // die Parse-Prüfung des Kompilats nicht sieht.
+        if ( $facts->hasLabels() ) {
+            $blockers[] = 'Zieldatei enthält eine Sprungmarke — eingebettet könnte sie mit einer der einbettenden Datei kollidieren.';
+        }
+
+        // PHP überspringt eine Shebang-Zeile in jeder eingebundenen Datei.
+        // Eingebettet wäre sie normaler Text und erschiene in der Ausgabe.
+        if ( str_starts_with( $this->graph->getSource( $target )?->getSource() ?? '', '#!' ) ) {
+            $blockers[] = 'Zieldatei beginnt mit einer Shebang-Zeile — eingebettet würde sie ausgegeben.';
+        }
+
         // ---- 10. Zyklenfreiheit ----
 
         if ( $this->graph->hasCycle( $target ) ) {
@@ -186,32 +204,6 @@ class InlineSafetyChecker
         }
 
         return new SafetyReport( $blockers, $warnings, $target, $problems );
-    }
-
-    /**
-     * Prüft alle Includes des Graphen auf einmal.
-     *
-     * @return array<string, array<int, array{include: FileInclude, report: SafetyReport}>>
-     */
-    public function checkGraph(): array
-    {
-        $result = [];
-
-        foreach ( $this->graph->getAllIncludes() as $path => $includes ) {
-
-            $result[ $path ] = [];
-
-            foreach ( $includes as $include ) {
-
-                $result[ $path ][] = [
-                    'include' => $include,
-                    'report'  => $this->check( $include ),
-                ];
-
-            }
-        }
-
-        return $result;
     }
 
     /**

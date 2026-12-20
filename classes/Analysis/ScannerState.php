@@ -57,6 +57,8 @@ class ScannerState
     public bool $usesMagicPathConstants = FALSE;
     public bool $hasDeclare             = FALSE;
     public bool $hasHaltCompiler        = FALSE;
+    public bool $hasUseImports          = FALSE;
+    public bool $hasLabels              = FALSE;
     public bool $hasInlineHtml          = FALSE;
     public bool $insidePhp              = FALSE;
 

@@ -7,7 +7,7 @@ class FileCache
     private string $cacheDirectory;
     private int    $cacheTTL;
 
-    public function __construct( string $cacheDirectory = './cache', int $cacheTTL = 3600 )
+    public function __construct( string $cacheDirectory, int $cacheTTL )
     {
         $this->cacheDirectory = rtrim( $cacheDirectory, '/\\' );
         $this->cacheTTL       = $cacheTTL;
@@ -115,7 +115,11 @@ class FileCache
 
         }
 
-        $json = json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
+        $stored = [];
+
+        foreach ( $manifest as $path => $hash ) $stored[ $path ] = self::fingerprint( $path, $hash );
+
+        $json = json_encode( $stored, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
 
         // Ohne Manifest fiele has() auf die mtime-Prüfung zurück, die geänderte
         // Includes nicht bemerkt. Dann lieber gar keinen Eintrag.
@@ -160,9 +164,32 @@ class FileCache
     }
 
     /**
+     * Hash einer Datei, dazu mtime und Größe, wenn has() ihnen trauen darf.
+     *
+     * Nur einem Stand, der zum gelesenen Inhalt passt und vor der laufenden Sekunde
+     * liegt: Jede spätere Änderung ändert dann die mtime. Sonst entscheidet der Hash.
+     *
+     * @return array{hash: string, mtime?: int, size?: int}
+     */
+    private static function fingerprint( string $path, string $hash ): array
+    {
+        clearstatcache( TRUE, $path );
+        $before = @stat( $path );
+
+        if ( $before === FALSE || $before[ 'mtime' ] >= time() || @md5_file( $path ) !== $hash ) return [ 'hash' => $hash ];
+
+        clearstatcache( TRUE, $path );
+        $after = @stat( $path );
+
+        if ( $after === FALSE || $after[ 'mtime' ] !== $before[ 'mtime' ] || $after[ 'size' ] !== $before[ 'size' ] ) return [ 'hash' => $hash ];
+
+        return [ 'hash' => $hash, 'mtime' => $before[ 'mtime' ], 'size' => $before[ 'size' ] ];
+    }
+
+    /**
      * Liest das Manifest eines Cache-Eintrags.
      *
-     * @return array<string, string>|null
+     * @return array<string, string|array{hash: string, mtime?: int, size?: int}>|null
      */
     private function readManifest( string $filePath ): ?array
     {
@@ -182,15 +209,29 @@ class FileCache
     /**
      * Ist jede Datei des Manifests noch unverändert?
      *
-     * @param array<string, string> $manifest
+     * Gleiche mtime und Größe genügen, wenn fingerprint() sie festgehalten hat.
+     * Sonst wird gehasht. Einträge im alten Format sind nur ein Hash.
+     *
+     * @param array<string, string|array{hash: string, mtime?: int, size?: int}> $manifest
      */
     private function manifestIsCurrent( array $manifest ): bool
     {
-        foreach ( $manifest as $path => $expectedHash ) {
+        foreach ( $manifest as $path => $entry ) {
+
+            $entry = is_array( $entry ) ? $entry : [ 'hash' => $entry ];
+
+            if ( isset( $entry[ 'mtime' ], $entry[ 'size' ] ) ) {
+
+                clearstatcache( TRUE, $path );
+                $stat = @stat( $path );
+
+                if ( $stat !== FALSE && $stat[ 'mtime' ] === $entry[ 'mtime' ] && $stat[ 'size' ] === $entry[ 'size' ] ) continue;
+
+            }
 
             if ( !is_file( $path ) ) return FALSE;
 
-            if ( @md5_file( $path ) !== $expectedHash ) return FALSE;
+            if ( @md5_file( $path ) !== $entry[ 'hash' ] ) return FALSE;
 
         }
 
@@ -225,26 +266,5 @@ class FileCache
         if ( file_exists( $cachePath ) ) return unlink( $cachePath );
 
         return TRUE;
-    }
-
-    /**
-     * Löscht alle Cache-Einträge im Cache-Verzeichnis.
-     *
-     * @return int Die Anzahl der erfolgreich gelöschten Cache-Dateien.
-     */
-    public function clear(): int
-    {
-        $count = 0;
-        $files = glob( $this->cacheDirectory . '/*.{txt,manifest.json}', GLOB_BRACE );
-
-        if ( $files === FALSE ) return 0;
-
-        foreach ( $files as $file ) {
-
-            if ( unlink( $file ) ) $count++;
-
-        }
-
-        return $count;
     }
 }

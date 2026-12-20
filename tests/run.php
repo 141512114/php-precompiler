@@ -219,6 +219,10 @@ $negativeCases = [
     'Zieldatei deklariert eine Funktion' => [ 'hoisting/root.php',      'ersten Zeile' ],
     'relatives Include in der Zieldatei' => [ 'relativeNested/root.php', 'relativ' ],
     'require, danach require_once derselben Datei' => [ 'requireThenOnce/root.php', 'mehrfach' ],
+    'use-Import in der einbettenden Datei' => [ 'useOwner/root.php',  'use' ],
+    'use-Import in der Zieldatei'         => [ 'useTarget/root.php', 'use' ],
+    'Sprungmarke in der Zieldatei'        => [ 'labels/root.php',    'Sprungmarke' ],
+    'Shebang-Zeile in der Zieldatei'      => [ 'shebang/root.php',   'Shebang' ],
 ];
 
 foreach ( $negativeCases as $label => [ $file, $needle ] ) {
@@ -298,6 +302,14 @@ check( 'top-level return wird erkannt', $factsReturn->hasTopLevelReturn() === TR
 $factsFn = must( $scanner->scanFile( "$fixtures/onceMultiple/helper.php" ), 'onceMultiple/helper.php' );
 check( 'return in einer Funktion zählt nicht als top-level', $factsFn->hasTopLevelReturn() === FALSE );
 check( 'Funktionsdeklaration wird erfasst', in_array( 'helper', $factsFn->getDeclaredSymbols(), TRUE ) );
+
+$factsNoImports = $scanner->scanSource( "<?php\n\$f = function () use ( \$x ) {};\nclass A { use T; }\n" );
+check( 'Closure-use und Trait-use zählen nicht als Import', $factsNoImports->hasUseImports() === FALSE );
+check( 'use auf oberster Ebene zählt als Import', $scanner->scanSource( "<?php\nuse function A\\b;\n" )->hasUseImports() === TRUE );
+
+$factsNoLabels = $scanner->scanSource( "<?php\n\$a = \$b ? FOO : BAR;\nswitch ( \$a ) { case FOO: break; }\nf( name: 1 );\nfunction g(): int { return 1; }\n" );
+check( 'Ternär, case, benannte Argumente und Rückgabetyp sind keine Sprungmarken', $factsNoLabels->hasLabels() === FALSE );
+check( 'Sprungmarke nach einem Block wird erkannt', $scanner->scanSource( "<?php\nif ( \$a ) { }\nende:\necho 1;\n" )->hasLabels() === TRUE );
 
 ####################################################################
 echo "\n\033[1mDifferential-Test — kompiliert muss identisch zum Original sein\033[0m\n";
@@ -460,8 +472,54 @@ check( 'Manifest hält den gelesenen Stand fest, nicht den späteren', $cache->h
 file_put_contents( $partial, $partialOriginal );
 clearstatcache();
 
-$cache->clear();
-@rmdir( $cacheDir );
+exec( 'rm -rf ' . escapeshellarg( $cacheDir ) );
+
+####################################################################
+echo "\n\033[1mCache-Prüfung über mtime und Größe\033[0m\n";
+####################################################################
+
+$fpDir  = sys_get_temp_dir() . '/phppc_fp_test_' . getmypid();
+$fpFile = $fpDir . '/dep.php';
+$fpKey  = $fpDir . '/entry.php';
+mkdir( $fpDir, 0777, TRUE );
+file_put_contents( $fpKey, '<?php' );
+$fpCache = new FileCache( $fpDir . '/cache', 3600 );
+
+// Alter Stand: mtime und Größe gelten, ohne dass der Inhalt gelesen wird.
+file_put_contents( $fpFile, 'aaaa' );
+touch( $fpFile, time() - 60 );
+$fpCache->set( $fpKey, 'x', [ $fpFile => md5( 'aaaa' ) ] );
+file_put_contents( $fpFile, 'bbbb' );
+touch( $fpFile, time() - 60 );
+clearstatcache();
+check( 'Gleiche mtime und Größe: Inhalt wird nicht gehasht', $fpCache->has( $fpKey ) === TRUE );
+
+file_put_contents( $fpFile, 'bbbbb' );
+touch( $fpFile, time() - 60 );
+clearstatcache();
+check( 'Andere Größe: Eintrag verfällt', $fpCache->has( $fpKey ) === FALSE );
+
+// Frisch geänderte Datei: eine Änderung in derselben Sekunde ließe die mtime gleich,
+// deshalb zählt dann nur der Hash.
+file_put_contents( $fpFile, 'cccc' );
+$fpCache->set( $fpKey, 'x', [ $fpFile => md5( 'cccc' ) ] );
+$fpMtime = (int) filemtime( $fpFile );
+file_put_contents( $fpFile, 'dddd' );
+touch( $fpFile, $fpMtime );
+clearstatcache();
+check( 'mtime der laufenden Sekunde: Hash entscheidet', $fpCache->has( $fpKey ) === FALSE );
+
+// Inhalt passt nicht zum Hash aus dem Kompilieren: kein Vertrauen in mtime und Größe.
+file_put_contents( $fpFile, 'eeee' );
+touch( $fpFile, time() - 60 );
+$fpCache->set( $fpKey, 'x', [ $fpFile => md5( 'ffff' ) ] );
+check( 'Später geänderte Datei wird trotz alter mtime erkannt', $fpCache->has( $fpKey ) === FALSE );
+
+// Manifest im alten Format (nur Hash) bleibt lesbar.
+file_put_contents( $fpDir . '/cache/' . md5( (string) realpath( $fpKey ) ) . '.manifest.json', json_encode( [ $fpFile => md5( 'eeee' ) ] ) );
+check( 'Altes Manifest-Format gilt weiter', $fpCache->has( $fpKey ) === TRUE );
+
+exec( 'rm -rf ' . escapeshellarg( $fpDir ) );
 
 ####################################################################
 
@@ -802,6 +860,17 @@ file_put_contents( $acPre, "<?php\n\$title = 'vorgeschaltet';\ninclude __DIR__ .
 $acPreOut = $acRun( $acPre, '-d auto_prepend_file=' . escapeshellarg( $acPrependCfg ) );
 check( 'Als auto_prepend_file: gleiche Ausgabe', $acPreOut === "Geändert: vorgeschaltet\n", $acPreOut );
 check( 'Als auto_prepend_file: Kompilat angelegt', str_contains( (string) @file_get_contents( $acCache . '/' . md5( $acPre ) . '.txt' ), 'eingebettet: partial.php' ) );
+
+// Ob eingebettet werden darf, hängt auch an Dateien, die nicht eingebettet werden.
+// Ändert sich eine davon, muss der Eintrag verfallen.
+$acGraph = $acDir . '/graph.php';
+file_put_contents( $acGraph, "<?php\ndefine( 'PHPPC_CACHE_DIR', " . var_export( $acCache, TRUE ) . " );\nrequire_once " . var_export( $acBoot, TRUE ) . ";\nrequire __DIR__ . '/once.php';\nrequire __DIR__ . '/lib.php';\n" );
+file_put_contents( $acDir . '/once.php', "<?php\necho \"einmal\\n\";\n" );
+file_put_contents( $acDir . '/lib.php', "<?php\nfunction acLib() {}\n" );
+check( 'Graph-Datei: erster Aufruf bettet ein', $acRun( $acGraph ) === "einmal\n" && str_contains( (string) @file_get_contents( $acCache . '/' . md5( $acGraph ) . '.txt' ), 'eingebettet: once.php' ) );
+file_put_contents( $acDir . '/lib.php', "<?php\nrequire_once __DIR__ . '/once.php';\nfunction acLib() {}\n" );
+$acGraphOut = $acRun( $acGraph );
+check( 'Geänderte, nicht eingebettete Datei des Graphen führt zu neuer Kompilierung', $acGraphOut === "einmal\n", $acGraphOut );
 
 check( 'skipBootstrap lässt Inhalt ohne Einbinden unverändert', \General\Cache\AutoCache::skipBootstrap( "<?php\necho 1;\n" ) === "<?php\necho 1;\n" );
 check( 'skipBootstrap gibt bei namespace mit Klammern auf', \General\Cache\AutoCache::skipBootstrap( "<?php\nnamespace A { }\nrequire '/x/auto_cache.php';\necho 1;" ) === "<?php\nnamespace A { }\nrequire '/x/auto_cache.php';\necho 1;" );
