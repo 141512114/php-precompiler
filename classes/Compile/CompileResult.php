@@ -19,7 +19,7 @@ class CompileResult
 
     private string $content = '';
 
-    /** @var string[] Alle Dateien, aus denen das Ergebnis besteht. */
+    /** @var array<string, string> Alle Dateien, aus denen das Ergebnis besteht, mit md5 des gelesenen Inhalts. */
     private array $dependencies = [];
 
     /** @var array<int, array{file: string, include: FileInclude, report: SafetyReport}> */
@@ -58,17 +58,6 @@ class CompileResult
     }
 
     /**
-     * Darf das Ergebnis gecacht werden?
-     *
-     * Immer — siehe CompileStatus. Auch ein Rückfall auf die Quelle gehört in
-     * den Cache, sonst wird bei jedem Request vergeblich neu kompiliert.
-     */
-    public function isCacheable(): bool
-    {
-        return $this->status->isCacheable();
-    }
-
-    /**
      * Warum musste zurückgefallen werden? NULL, wenn alles glatt lief.
      */
     public function getFailureReason(): ?string
@@ -104,9 +93,9 @@ class CompileResult
             : CompileStatus::COMPILED;
     }
 
-    public function addDependency( string $path ): void
+    public function addDependency( string $path, string $hash ): void
     {
-        if ( !in_array( $path, $this->dependencies, TRUE ) ) $this->dependencies[] = $path;
+        $this->dependencies[ $path ] ??= $hash;
     }
 
     public function addInlined( string $file, FileInclude $include, SafetyReport $report ): void
@@ -130,8 +119,6 @@ class CompileResult
         $this->fragments[] = [ 'file' => $file, 'include' => $include, 'verdict' => $verdict ];
 
         $this->setBoundToPath( TRUE );
-
-        foreach ( $verdict->getFiles() as $path ) $this->addDependency( $path );
     }
 
     /**
@@ -141,21 +128,15 @@ class CompileResult
      * Einträge unverändert sind, darf ein Cache-Eintrag als gültig gelten —
      * eine reine mtime-Prüfung der Wurzeldatei reicht dafür nicht aus.
      *
+     * Die Hashes stammen vom Lesen beim Kompilieren. Würde hier neu gelesen,
+     * bekäme eine während des Kompilierens geänderte Datei den neuen Hash zum
+     * alten Inhalt, und der veraltete Eintrag gälte als gültig.
+     *
      * @return array<string, string>
      */
     public function buildManifest(): array
     {
-        $manifest = [];
-
-        foreach ( $this->dependencies as $path ) {
-
-            $hash = @md5_file( $path );
-
-            if ( $hash !== FALSE ) $manifest[ $path ] = $hash;
-
-        }
-
-        return $manifest;
+        return $this->dependencies;
     }
 
     /**
@@ -251,10 +232,10 @@ class CompileResult
         return $this->content;
     }
 
-    /** @return string[] */
+    /** @return list<string> */
     public function getDependencies(): array
     {
-        return $this->dependencies;
+        return array_keys( $this->dependencies );
     }
 
     /** @return array<int, array{file: string, include: FileInclude, report: SafetyReport}> */

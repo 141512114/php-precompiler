@@ -109,6 +109,32 @@ final class AutoCache
 
         if ( $this->cache->has( $entry ) ) return $this->executable( $entry );
 
+        // Nur ein Prozess kompiliert. Sonst könnten sich Inhalt und Manifest
+        // zweier Läufe mischen, und jeder parallele Request kompilierte doppelt.
+        $lock = @fopen( $this->cache->pathFor( $entry ) . '.lock', 'c' );
+
+        if ( $lock !== FALSE ) flock( $lock, LOCK_EX );
+
+        try {
+
+            clearstatcache();
+
+            if ( $lock !== FALSE && $this->cache->has( $entry ) ) return $this->executable( $entry );
+
+            return $this->compileAndStore( $entry );
+
+        } finally {
+
+            if ( $lock !== FALSE ) fclose( $lock );
+
+        }
+    }
+
+    /**
+     * Kompiliert das Einstiegsskript und legt Kompilat und Manifest ab.
+     */
+    private function compileAndStore( string $entry ): ?string
+    {
         try {
 
             $result = $this->compiler->compile( $entry );

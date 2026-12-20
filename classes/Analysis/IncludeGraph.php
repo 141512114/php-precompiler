@@ -604,7 +604,7 @@ class IncludeGraph
         $candidates = [ $raw ];
 
         // Relative Pfade gegen das Verzeichnis der Ursprungsdatei auflösen
-        if ( !$this->isAbsolute( $raw ) && $ownerPath !== NULL ) {
+        if ( !self::isAbsolute( $raw ) && $ownerPath !== NULL ) {
             $candidates[] = dirname( $ownerPath ) . DIRECTORY_SEPARATOR . $raw;
         }
 
@@ -621,7 +621,7 @@ class IncludeGraph
         return NULL;
     }
 
-    private function isAbsolute( string $path ): bool
+    public static function isAbsolute( string $path ): bool
     {
         return str_starts_with( $path, '/' ) || preg_match( '/^[A-Za-z]:[\\\\\/]/', $path ) === 1;
     }

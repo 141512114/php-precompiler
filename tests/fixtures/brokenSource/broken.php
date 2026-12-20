@@ -1,3 +1,2 @@
 <?php
-function kaputt( {
-    echo "das parst nicht"
+echo ( "das parst nicht";

@@ -59,6 +59,8 @@ class FileCache
      * @param string $filePath The path of the file to check for cached data.
      *
      * @return bool
+     *
+     * @phpstan-impure Liest das Dateisystem, zwei Aufrufe können verschieden ausgehen.
      */
     public function has( string $filePath ): bool
     {
@@ -101,7 +103,7 @@ class FileCache
     {
         $cachePath = $this->getCachePath( $filePath );
 
-        if ( !$this->writeAtomic( $cachePath, $content ) ) return FALSE;
+        if ( !self::writeAtomic( $cachePath, $content ) ) return FALSE;
 
         if ( $manifest === [] ) {
 
@@ -122,7 +124,7 @@ class FileCache
             return FALSE;
         }
 
-        return $this->writeAtomic( $this->getManifestPath( $filePath ), $json );
+        return self::writeAtomic( $this->getManifestPath( $filePath ), $json );
     }
 
     /**
@@ -130,14 +132,23 @@ class FileCache
      *
      * Ohne rename() könnte ein paralleler Request halbfertigen Code lesen und
      * ausführen — bei einem Werkzeug, das PHP-Dateien erzeugt, wäre das fatal.
+     * Der temp-Name hängt nicht nur an der PID, weil sich Threads eines
+     * Prozesses (ZTS) dieselbe PID teilen. Auch PreloadWriter schreibt hierüber;
+     * nur FragmentCache hat eine eigene Kopie, weil es ohne andere Klassen lädt.
      */
-    private function writeAtomic( string $path, string $content ): bool
+    public static function writeAtomic( string $path, string $content ): bool
     {
-        $temporary = $path . '.tmp' . getmypid();
+        $temporary = $path . '.tmp' . getmypid() . '.' . uniqid( '', TRUE );
 
-        if ( file_put_contents( $temporary, $content ) === FALSE ) return FALSE;
+        if ( @file_put_contents( $temporary, $content ) === FALSE ) {
 
-        if ( !rename( $temporary, $path ) ) {
+            @unlink( $temporary );
+
+            return FALSE;
+
+        }
+
+        if ( !@rename( $temporary, $path ) ) {
 
             @unlink( $temporary );
 
@@ -196,13 +207,6 @@ class FileCache
     public function pathFor( string $filePath ): string
     {
         return $this->getCachePath( $filePath );
-    }
-
-    public function get( string $filePath ): string|false
-    {
-        if ( !$this->has( $filePath ) ) return FALSE;
-
-        return file_get_contents( $this->getCachePath( $filePath ) );
     }
 
     /**

@@ -2,6 +2,8 @@
 
 namespace General\Preload;
 
+use General\Cache\FileCache;
+
 /**
  * Erzeugt die Preload-Datei aus einer Dateiliste.
  *
@@ -42,22 +44,12 @@ final class PreloadWriter
      *
      * @param string[] $files
      *
-     * @throws \RuntimeException wenn die Temp-Datei nicht geschrieben oder nicht umbenannt werden kann
+     * @throws \RuntimeException wenn die Datei nicht geschrieben werden kann
      */
     public function write( array $files, string $target ): void
     {
-        $temporary = $target . '.tmp' . getmypid();
-
-        if ( @file_put_contents( $temporary, $this->render( $files ) ) === FALSE ) {
-            throw new \RuntimeException( "Preload-Datei konnte nicht geschrieben werden: $temporary" );
-        }
-
-        if ( !@rename( $temporary, $target ) ) {
-
-            @unlink( $temporary );
-
-            throw new \RuntimeException( "Preload-Datei konnte nicht nach $target verschoben werden." );
-
+        if ( !FileCache::writeAtomic( $target, $this->render( $files ) ) ) {
+            throw new \RuntimeException( "Preload-Datei konnte nicht nach $target geschrieben werden." );
         }
     }
 }

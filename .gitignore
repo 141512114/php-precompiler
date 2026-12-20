@@ -79,10 +79,6 @@ fabric.properties
 # Composer
 vendor/*
 
-# NPM
-src/node_modules/*
-src/assets/stylesheets/css/*
-
 # Project
 cache/*
 Claude outputs/*

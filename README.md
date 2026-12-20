@@ -15,11 +15,11 @@ ohne externe Abhängigkeiten aus. Eingebettet wird nur, was nachweislich
 semantik-erhaltend ist; alles andere bleibt unangetastet.
 
 ```bash
-php bin/phppc analyze index.php                  # Include-Graph und Sicherheitsbewertung
-php bin/phppc compile index.php [ziel.php]       # Kompilieren (Ausgabe nach stdout oder Ziel)
-php bin/phppc compile --fragments=/abs/cache index.php ziel.php   # mit Fragment-Cache
+php bin/phppc analyze bench/app/deep.php         # Include-Graph und Sicherheitsbewertung
+php bin/phppc compile bench/app/deep.php [ziel.php] # Kompilieren (Ausgabe nach stdout oder Ziel)
+php bin/phppc compile --fragments=/abs/cache bench/app/deep.php ziel.php   # mit Fragment-Cache
 php bin/phppc preload <aufnahmen> <preload.php>  # OPcache-Preload-Datei aus Aufzeichnungen
-php bin/phppc coverage index.php <aufnahmen>     # Abdeckung des Graphen gegen Aufzeichnungen
+php bin/phppc coverage bench/app/deep.php <aufnahmen> # Abdeckung des Graphen gegen Aufzeichnungen
 composer test                                    # Testsuite
 ```
 

@@ -6,23 +6,12 @@ parameters:
     level: 8
     paths:
         - classes
-        - config
         - bin
-        - index.php
         - auto_cache.php
         - tests/run.php
         - tests/constants.php
         - tests/fragments.php
     ignoreErrors:
-        # index.php bekommt $_FILEREPOSITORY, $_CACHE, $_CONTAINER aus config/initializer.php
-        # per require_once. PHPStan verfolgt Variablen über Includes nicht.
-        -
-            identifier: variable.undefined
-            path: index.php
-        # Test::$name wird in views/testView.php über $this gelesen (include in render()).
-        -
-            identifier: property.onlyWritten
-            path: classes/Test.php
         # check() ändert $failed und $failures über global. PHPStan sieht das nicht
         # und hält die Abfragen am Ende für immer gleich.
         -
