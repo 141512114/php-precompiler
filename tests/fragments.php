@@ -586,5 +586,16 @@ foreach ( [
 $v = verdictAt( fragFixture( 'oHarmless', [ 'root.php' => "<?php \$css = 'setlocale-hint'; echo \$css; require __DIR__ . '/p.php';\n", 'p.php' => $p ] ), 0 );
 check( 'Regel B: String, der nur so ähnlich heißt, bleibt harmlos', $v->isFragment(), reasonOf( $v ) );
 
+/*
+ * 4) Die temp-Datei hängt nicht nur an der PID. Threads eines Prozesses teilen
+ *    sich die PID; eine Datei mit dem PID-Namen darf das Schreiben nicht verhindern.
+ */
+$dir    = fcDir( 'oTemp' );
+$target = $dir . '/fragment';
+mkdir( $target . '.tmp' . getmypid() );
+( new ReflectionMethod( \General\Fragment\FragmentCache::class, 'writeAtomic' ) )->invoke( NULL, $target, 'inhalt' );
+check( 'Atomares Schreiben klappt trotz belegtem PID-Namen', @file_get_contents( $target ) === 'inhalt', implode( ',', fcFiles( $dir ) ) );
+check( 'Atomares Schreiben lässt keine temp-Datei liegen', count( fcFiles( $dir ) ) === 2, implode( ',', fcFiles( $dir ) ) );
+
 // Temporäre Projekte wieder entfernen
 exec( 'rm -rf ' . escapeshellarg( $ffBase ) );

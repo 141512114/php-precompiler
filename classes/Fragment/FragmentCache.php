@@ -96,11 +96,12 @@ final class FragmentCache
      * Schreibt eine Datei atomar, ohne Warnungen.
      *
      * Muster aus FileCache::writeAtomic(). Ein paralleler Request darf nie eine
-     * halb geschriebene Datei ausgeben.
+     * halb geschriebene Datei ausgeben. Der temp-Name hängt nicht nur an der
+     * PID, weil sich Threads eines Prozesses (ZTS) dieselbe PID teilen.
      */
     private static function writeAtomic( string $path, string $content ): void
     {
-        $temporary = $path . '.tmp' . getmypid();
+        $temporary = $path . '.tmp' . getmypid() . '.' . uniqid( '', TRUE );
 
         if ( @file_put_contents( $temporary, $content ) === FALSE ) {
             @unlink( $temporary );
