@@ -48,7 +48,7 @@ const GROUP_KEYS = [ 'php', 'escaping', 'uebersetzung', 'hooks', 'template', 'ab
 /** Annahmen und Grenzen, wie sie im Bericht stehen (Spec 5.3 und 5.7). */
 const ASSUMPTIONS = [
     'S1'     => 'Schutz defined( \'ABSPATH\' ) … exit am Dateianfang entfernt. Bräuchte den Nachweis, dass die Datei nie direkt aufgerufen wird.',
-    'S2'     => 'Wie S1, dazu gelten Variablen, die eine Datei liest, aber nicht beschreibt, und global als Eingabe. Bräuchte Variablen der einbindenden Datei im Schlüssel, also Datenfluss über Dateigrenzen.',
+    'S2'     => 'Wie S1, dazu gelten Variablen, die keine Datei des Fragments beschreibt, und global als Eingabe. Bräuchte Variablen der einbindenden Datei im Schlüssel, also Datenfluss über Dateigrenzen.',
     'limits' => [
         'Alle Funktionen gelten beim Schälen als rein. Das ist ein Gedankenexperiment, keine erreichbare Stufe.',
         'Datei-Ebene ohne Regel B und D: WordPress bindet Templates über load_template() mit variablem Pfad und extract() ein, das sperrt jede Seite.',
@@ -56,6 +56,7 @@ const ASSUMPTIONS = [
         'Verschachtelte Includes, die scheitern, erscheinen als include: <ziel>, auch wenn darin nur eine Funktion fehlt.',
         'Aufrufe mit qualifiziertem Namen (Foo\\bar()) erscheinen als konstrukt, nicht als funktion.',
         'Nenner: Dateien, die nur über Funktionsaufrufe ausgeben, zählen nicht als ausgebend.',
+        'recorded zählt die vorhandenen aufgezeichneten Dateien, skipped davon die außerhalb von site plus die fehlenden. unassigned zählt über alle ausgebenden Dateien des Laufs, needed und alone nur über bestandene.',
     ],
 ];
 
@@ -133,7 +134,8 @@ function stripGuard( string $source ): string
 
     }
 
-    if ( $end === NULL ) return $source;
+    // Folgt ein else, gehört der Schutz zu einer größeren Anweisung.
+    if ( $end === NULL || $at( $end + 1 )?->is( [ T_ELSE, T_ELSEIF ] ) === TRUE ) return $source;
 
     $from = $sig[ $i ]->pos;
     $to   = $sig[ $end ]->pos + strlen( $sig[ $end ]->text );

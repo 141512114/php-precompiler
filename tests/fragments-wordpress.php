@@ -71,6 +71,14 @@ check( 'Mit Eingaben: fremde Variable erlaubt', wpFile( 'wp-args-b', $args, [], 
 check( 'Mit Eingaben: Lesen mit Index erlaubt', wpFile( 'wp-args-c', '<?php echo $args["title"];', [], TRUE )->isFragment() );
 check( 'Mit Eingaben: beschriebene global-Variable bleibt dynamisch', !wpFile( 'wp-write-a', '<?php global $product; $product[] = 1; echo 1;', [], TRUE )->isFragment() );
 check( 'Mit Eingaben: später zugewiesene Variable bleibt dynamisch', !wpFile( 'wp-write-b', '<?php echo $args; $args = 2;', [], TRUE )->isFragment() );
+foreach ( [
+    'A' => [ 'a.php' => '<?php $x = 1; include __DIR__ . "/b.php";', 'b.php' => '<?php echo $x;' ],
+    'B' => [ 'a.php' => '<?php include __DIR__ . "/b.php"; echo $x;', 'b.php' => '<?php $x = 1;' ],
+    'C' => [ 'a.php' => '<?php $x = 1; include __DIR__ . "/b.php";', 'b.php' => '<?php global $x; echo $x;' ],
+] as $case => $files ) {
+    $root = fragFixture( "wp-cross-$case", $files );
+    check( "Mit Eingaben: in anderer Datei beschriebene Variable bleibt dynamisch ($case)", !( new FragmentAnalyzer( ( new IncludeGraph() )->build( $root ), [], TRUE ) )->analyzeFile( $root )->isFragment() );
+}
 check( 'Mit Eingaben: $this bleibt ein Verstoß', !wpFile( 'wp-this', '<?php echo $this;', [], TRUE )->isFragment() );
 
 $pageFile = fragFixture( 'wp-page-a', [ 'a.php' => "<?php extract( [] );\n" ] );
@@ -129,6 +137,8 @@ foreach ( [ $guard1, $guard2, $guard3, $guard4 ] as $n => $code ) {
 $late = "<?php echo 1; defined( 'ABSPATH' ) || exit; ?><p>x</p>";
 check( 'Schutz nach anderem Code bleibt', \Corpus\WordPress\stripGuard( $late ) === $late );
 $closeTag = "<?php defined( 'ABSPATH' ) || exit ?><p>x</p>";
+$withElse = "<?php if ( ! defined( 'ABSPATH' ) ) { exit; } else { echo 1; }";
+check( 'Schutz mit else bleibt', \Corpus\WordPress\stripGuard( $withElse ) === $withElse );
 check( 'Schutz mit ?> statt ; bleibt', \Corpus\WordPress\stripGuard( $closeTag ) === $closeTag );
 
 $guarded = fragFixture( 'wp-guard', [ 'a.php' => "<?php defined( 'ABSPATH' ) || exit; ?><p>x</p>" ] );

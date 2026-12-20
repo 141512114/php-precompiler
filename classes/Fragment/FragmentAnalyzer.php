@@ -14,6 +14,9 @@ use General\File\Include\FileInclude;
  */
 final class FragmentAnalyzer
 {
+    /** @var array<string, true>|null Beschriebene Variablen aller Dateien des Graphen (Annahme „Eingaben“). */
+    private ?array $graphWrites = NULL;
+
     /** @var array<string, true> Funktionen, die als rein gelten (Annahme, nur für Auswertungen). */
     private array $assumedPure = [];
 
@@ -207,7 +210,7 @@ final class FragmentAnalyzer
         foreach ( $prepared->getFacts()->getIncludes() as $include ) $includesAt[ $include->getStart() ] = $include;
 
         $tokens  = $this->tokens( $path );
-        $writes  = $this->assumeInputs ? $this->writtenNames( $tokens ) : [];
+        $writes  = $this->graphWrites();
 
         $files     = [ $path ];
         $keys      = [];
@@ -715,6 +718,28 @@ final class FragmentAnalyzer
     {
         return $this->assumeInputs && $name !== '$this' && $name !== '$_GET'
             && !in_array( $name, self::SUPERGLOBALS, TRUE ) && !isset( $written[ $name ] );
+    }
+
+    /**
+     * Annahme „Eingaben“: Variablen, die irgendeine Datei des Graphen beschreibt.
+     * Eingebundene Dateien teilen den Scope, deshalb zählt jede Datei, nicht nur
+     * die gerade geprüfte. Ohne die Annahme leer.
+     *
+     * @return array<string, true>
+     */
+    private function graphWrites(): array
+    {
+        if ( !$this->assumeInputs ) return [];
+
+        if ( $this->graphWrites === NULL ) {
+
+            $this->graphWrites = [];
+
+            foreach ( $this->graph->getFiles() as $path ) $this->graphWrites += $this->writtenNames( $this->tokens( $path ) );
+
+        }
+
+        return $this->graphWrites;
     }
 
     /**
