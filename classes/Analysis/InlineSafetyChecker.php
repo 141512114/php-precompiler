@@ -207,32 +207,6 @@ class InlineSafetyChecker
     }
 
     /**
-     * Prüft alle Includes des Graphen auf einmal.
-     *
-     * @return array<string, array<int, array{include: FileInclude, report: SafetyReport}>>
-     */
-    public function checkGraph(): array
-    {
-        $result = [];
-
-        foreach ( $this->graph->getAllIncludes() as $path => $includes ) {
-
-            $result[ $path ] = [];
-
-            foreach ( $includes as $include ) {
-
-                $result[ $path ][] = [
-                    'include' => $include,
-                    'report'  => $this->check( $include ),
-                ];
-
-            }
-        }
-
-        return $result;
-    }
-
-    /**
      * Gibt es im Graph ein *_once, dessen Ziel sich nicht statisch bestimmen lässt?
      */
     private function hasUnknownOnceInclude(): bool

@@ -7,7 +7,7 @@ class FileCache
     private string $cacheDirectory;
     private int    $cacheTTL;
 
-    public function __construct( string $cacheDirectory = './cache', int $cacheTTL = 3600 )
+    public function __construct( string $cacheDirectory, int $cacheTTL )
     {
         $this->cacheDirectory = rtrim( $cacheDirectory, '/\\' );
         $this->cacheTTL       = $cacheTTL;
@@ -225,26 +225,5 @@ class FileCache
         if ( file_exists( $cachePath ) ) return unlink( $cachePath );
 
         return TRUE;
-    }
-
-    /**
-     * Löscht alle Cache-Einträge im Cache-Verzeichnis.
-     *
-     * @return int Die Anzahl der erfolgreich gelöschten Cache-Dateien.
-     */
-    public function clear(): int
-    {
-        $count = 0;
-        $files = glob( $this->cacheDirectory . '/*.{txt,manifest.json}', GLOB_BRACE );
-
-        if ( $files === FALSE ) return 0;
-
-        foreach ( $files as $file ) {
-
-            if ( unlink( $file ) ) $count++;
-
-        }
-
-        return $count;
     }
 }

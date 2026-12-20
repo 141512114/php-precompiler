@@ -472,8 +472,7 @@ check( 'Manifest hält den gelesenen Stand fest, nicht den späteren', $cache->h
 file_put_contents( $partial, $partialOriginal );
 clearstatcache();
 
-$cache->clear();
-@rmdir( $cacheDir );
+exec( 'rm -rf ' . escapeshellarg( $cacheDir ) );
 
 ####################################################################
 
