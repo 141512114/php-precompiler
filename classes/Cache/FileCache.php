@@ -59,6 +59,8 @@ class FileCache
      * @param string $filePath The path of the file to check for cached data.
      *
      * @return bool
+     *
+     * @phpstan-impure Liest das Dateisystem, zwei Aufrufe können verschieden ausgehen.
      */
     public function has( string $filePath ): bool
     {

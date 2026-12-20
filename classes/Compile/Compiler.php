@@ -144,7 +144,7 @@ class Compiler
         // Ort, ihr __DIR__ wäre dort sonst genauso falsch.
         $source = $prepared->getSource();
 
-        $result->addDependency( $path );
+        $result->addDependency( $path, $prepared->getRawHash() );
 
         $includes = $prepared->getFacts()->getIncludes();
 
@@ -167,6 +167,12 @@ class Compiler
                 );
 
                 $result->addFragment( $path, $include, $verdict );
+
+                foreach ( $verdict->getFiles() as $file ) {
+                    $hash = $graph->getSource( $file )?->getRawHash() ?? @md5_file( $file );
+                    if ( $hash !== FALSE ) $result->addDependency( $file, $hash );
+                }
+
                 continue;
 
             }

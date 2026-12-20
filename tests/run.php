@@ -449,6 +449,18 @@ clearstatcache();
 
 check( 'Nach Rücknahme der Änderung wieder gültig', $cache->has( $diffRoot ) === TRUE );
 
+// Ändert sich ein Include zwischen Kompilieren und Manifest, muss das Manifest
+// den kompilierten Stand nennen, nicht den neuen.
+$racy = ( new Compiler() )->compile( $diffRoot );
+file_put_contents( $partial, $partialOriginal . "\n<!-- während des Kompilierens -->\n" );
+$cache->set( $diffRoot, $racy->getContent(), $racy->buildManifest() );
+clearstatcache();
+
+check( 'Manifest hält den gelesenen Stand fest, nicht den späteren', $cache->has( $diffRoot ) === FALSE );
+
+file_put_contents( $partial, $partialOriginal );
+clearstatcache();
+
 $cache->clear();
 @rmdir( $cacheDir );
 

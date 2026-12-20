@@ -21,8 +21,11 @@ class PreparedSource
 
     private int $resolvedConstants;
 
-    public function __construct( string $path, string $source, FileFacts $facts, int $resolvedConstants = 0 )
+    private string $rawHash;
+
+    public function __construct( string $path, string $source, FileFacts $facts, int $resolvedConstants, string $rawHash )
     {
+        $this->rawHash           = $rawHash;
         $this->path              = $path;
         $this->source            = $source;
         $this->facts             = $facts;
@@ -41,6 +44,15 @@ class PreparedSource
     public function getSource(): string
     {
         return $this->source;
+    }
+
+    /**
+     * md5 des Dateiinhalts, so wie er gelesen wurde. Das Manifest nimmt diesen
+     * Wert statt die Datei nach dem Kompilieren ein zweites Mal zu lesen.
+     */
+    public function getRawHash(): string
+    {
+        return $this->rawHash;
     }
 
     public function getFacts(): FileFacts

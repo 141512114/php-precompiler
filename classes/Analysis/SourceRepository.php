@@ -76,7 +76,7 @@ class SourceRepository
 
         $facts = $this->scanner->scanSource( $source, $path );
 
-        return new PreparedSource( $path, $source, $facts, $replaced );
+        return new PreparedSource( $path, $source, $facts, $replaced, md5( $raw ) );
     }
 
     public function resolvesMagicConstants(): bool
