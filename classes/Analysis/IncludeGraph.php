@@ -419,8 +419,7 @@ class IncludeGraph
                 $list[] = new ResolvedInclude(
                     $record[ 'target' ],
                     array_values( array_unique( $reasons ) ),
-                    array_values( array_unique( array_map( static fn( string $r ) => ltrim( $r, '\\' ), $record[ 'refs' ] ) ) ),
-                    $record[ 'path' ]
+                    array_values( array_unique( array_map( static fn( string $r ) => ltrim( $r, '\\' ), $record[ 'refs' ] ) ) )
                 );
 
             }
