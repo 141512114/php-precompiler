@@ -51,7 +51,7 @@ Solche Werte gehören nicht ins Paper.
 | v5 | an | ja | `bench/app-static` — Obergrenze |
 | v6 | an | ja | `bench/app-fragments` — Kompilat mit `--fragments` |
 
-v6 nutzt das Cache-Verzeichnis `bench/results/fragment-cache/`. `run.sh` leert es
+v6 nutzt das Cache-Verzeichnis `/tmp/phppc-fragment-cache/` (änderbar über `BENCH_FRAG_DIR`). Es liegt bewusst nicht im Projektordner: Der ist vom Mac in den Container eingehängt, und jeder Dateizugriff dort hat v6 in der ersten Messung deutlich verlangsamt. `run.sh` leert es
 vor jedem Durchgang von v6, der Warmup füllt es, und ist es danach leer, bricht der
 Lauf ab. `report.php` weist für v6 den Anteil der Obergrenze `(K3 − K6) / (K3 − K5)`
 aus. Der Abstand zu v5 enthält auch den Speicherweg: v6 liest Dateien, v5 liefert
