@@ -215,6 +215,9 @@ $negativeCases = [
     'declare() in der Zieldatei'        => [ 'declareStmt/root.php',    'declare' ],
     '__halt_compiler() in der Zieldatei' => [ 'haltCompiler/root.php',  '__halt_compiler' ],
     'abweichender Namespace'            => [ 'namespaceMismatch/root.php', 'Namespace' ],
+    '*_once mit unbekanntem Ziel im Graph' => [ 'dynamicOnce/root.php', 'unbekanntem Ziel' ],
+    'Zieldatei deklariert eine Funktion' => [ 'hoisting/root.php',      'ersten Zeile' ],
+    'relatives Include in der Zieldatei' => [ 'relativeNested/root.php', 'relativ' ],
 ];
 
 foreach ( $negativeCases as $label => [ $file, $needle ] ) {

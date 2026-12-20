@@ -19,6 +19,8 @@ class InlineSafetyChecker
 {
     private IncludeGraph $graph;
 
+    private ?bool $unknownOnce = NULL;
+
     public function __construct( IncludeGraph $graph )
     {
         $this->graph = $graph;
@@ -98,11 +100,34 @@ class InlineSafetyChecker
             $blockers[] = 'Zieldatei wird mehrfach eingebunden (' . $this->graph->getReferenceCount( $target ) . 'x); die *_once-Semantik ginge beim Einbetten verloren.';
         }
 
-        // Auch ohne *_once ist Mehrfach-Einbindung von Deklarationen tödlich
-        if ( !$include->isOnce()
-             && $facts->getDeclaredSymbols() !== []
-             && $this->graph->getReferenceCount( $target ) > 1 ) {
-            $blockers[] = 'Zieldatei deklariert Symbole und wird mehrfach eingebunden — das Einbetten führt zu "Cannot redeclare".';
+        // Ein eingebettetes Ziel steht nicht in get_included_files(). Ein *_once,
+        // dessen Ziel der Graph nicht kennt, lüde es deshalb ein zweites Mal.
+        if ( $this->hasUnknownOnceInclude() ) {
+            $blockers[] = 'Der Graph enthält ein *_once-Include mit unbekanntem Ziel — es könnte diese Datei nach dem Einbetten ein zweites Mal laden.';
+        }
+
+        // ---- Keine Deklarationen ----
+        // PHP legt Funktionen und Klassen beim Kompilieren einer Datei an. Eingebettet
+        // gäbe es sie schon vor dem Include, function_exists() und class_exists()
+        // antworteten dort anders.
+        if ( $facts->getDeclaredSymbols() !== [] ) {
+            $blockers[] = 'Zieldatei deklariert Funktionen oder Klassen ('
+                          . implode( ', ', array_slice( $facts->getDeclaredSymbols(), 0, 3 ) )
+                          . ') — eingebettet gäbe es sie schon ab der ersten Zeile der einbettenden Datei.';
+        }
+
+        // ---- Keine relativen Includes im Ziel ----
+        // PHP sucht relative Pfade auch im Ordner der laufenden Datei. Nach dem
+        // Einbetten ist das der Ordner des Kompilats, nicht mehr der des Ziels.
+        foreach ( $facts->getIncludes() as $inner ) {
+
+            $path = $inner->hasStaticPath() ? $inner->getPath() : NULL;
+
+            if ( $path === NULL || !IncludeGraph::isAbsolute( $path ) ) {
+                $blockers[] = 'Zieldatei enthält ein relatives oder dynamisches Include (Zeile ' . $inner->getLineNumber() . ') — nach dem Einbetten suchte PHP es im Ordner des Kompilats.';
+                break;
+            }
+
         }
 
         // ---- 7. Magische Pfad-Konstanten ----
@@ -155,12 +180,6 @@ class InlineSafetyChecker
             $warnings[] = 'Zieldatei mischt HTML und PHP — beim Einbetten müssen die PHP-Tags erhalten bleiben, statt entfernt zu werden.';
         }
 
-        if ( $facts->getDeclaredSymbols() !== [] ) {
-            $warnings[] = 'Zieldatei deklariert Symbole ('
-                          . implode( ', ', array_slice( $facts->getDeclaredSymbols(), 0, 3 ) )
-                          . '…) — bei jeder Änderung der Einbindungsstruktur erneut prüfen.';
-        }
-
         return new SafetyReport( $blockers, $warnings, $target, $problems );
     }
 
@@ -188,6 +207,26 @@ class InlineSafetyChecker
         }
 
         return $result;
+    }
+
+    /**
+     * Gibt es im Graph ein *_once, dessen Ziel sich nicht statisch bestimmen lässt?
+     */
+    private function hasUnknownOnceInclude(): bool
+    {
+        if ( $this->unknownOnce !== NULL ) return $this->unknownOnce;
+
+        foreach ( $this->graph->getAllIncludes() as $includes ) {
+
+            foreach ( $includes as $include ) {
+
+                if ( $include->isOnce() && $this->graph->resolveTarget( $include ) === NULL ) return $this->unknownOnce = TRUE;
+
+            }
+
+        }
+
+        return $this->unknownOnce = FALSE;
     }
 
     /**
