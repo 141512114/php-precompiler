@@ -4,7 +4,7 @@ Precompilation und automatisches Caching für PHP-Webanwendungen (Praxisteil ein
 
 ## Befehle
 
-- Image bauen: `./build.sh`, dann starten: `./run.sh` → https://php-precompiler.test bzw. http://127.0.0.1:8081
+- Image bauen: `./build.sh`, dann starten: `./run.sh` (PHP 8.4 für `bin/phppc`, Document Root ist das Repo) → https://php-precompiler.test bzw. http://127.0.0.1:8081
 - Tests: `composer test` (`php tests/run.php`)
 - Statische Analyse: `composer analyse` (PHPStan, Level 8)
 - **Alles prüfen wie im CI:** `composer check`

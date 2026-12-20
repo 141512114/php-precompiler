@@ -36,17 +36,6 @@ enum CompileStatus: string
     case SOURCE_INVALID = 'source_invalid';
 
     /**
-     * Darf das Ergebnis gecacht werden?
-     *
-     * Immer. Die Methode existiert, damit diese Zusage an einer Stelle steht
-     * und nicht an jeder Aufrufstelle neu entschieden wird.
-     */
-    public function isCacheable(): bool
-    {
-        return TRUE;
-    }
-
-    /**
      * Sollte jemand darauf aufmerksam gemacht werden?
      */
     public function needsAttention(): bool

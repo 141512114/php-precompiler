@@ -363,7 +363,7 @@ check( 'Kompilat mit defekter Zieldatei wird erkannt → FALLBACK', $brokenResul
 check( 'Rückfall liefert die unveränderte Quelle', $brokenResult->getContent() === file_get_contents( $brokenPath ) );
 check( 'Rückfall nennt eine Fehlerursache', ( $brokenResult->getFailureReason() ?? '' ) !== '' );
 check( 'Eingebettetes gilt nach Rückfall als belassen', $brokenResult->getInlined() === [] && count( $brokenResult->getSkipped() ) === 1 );
-check( 'Rückfall-Ergebnis ist gültig und cachebar', $brokenResult->isSyntacticallyValid() && $brokenResult->isCacheable() );
+check( 'Rückfall-Ergebnis ist gültiges PHP', $brokenResult->isSyntacticallyValid() );
 check( 'Rückfall verlangt Aufmerksamkeit', $brokenResult->getStatus()->needsAttention() === TRUE );
 
 $brokenRootPath   = "$fixtures/brokenSource/brokenRoot.php";
@@ -371,7 +371,6 @@ $brokenRootResult = ( new Compiler() )->compile( $brokenRootPath );
 
 check( 'Defekte Wurzeldatei → SOURCE_INVALID', $brokenRootResult->getStatus() === CompileStatus::SOURCE_INVALID, $brokenRootResult->getStatus()->value );
 check( 'Defekte Wurzeldatei bleibt unverändert', $brokenRootResult->getContent() === file_get_contents( $brokenRootPath ) );
-check( 'Defekte Wurzeldatei ist trotzdem cachebar', $brokenRootResult->isCacheable() === TRUE );
 check( 'CompileResult::parses() meldet Fehler samt Zeile', !CompileResult::parses( must( file_get_contents( $brokenRootPath ), 'brokenRoot.php' ), $parseMsg ) && str_contains( (string) $parseMsg, 'Zeile' ) );
 check( 'CompileResult::parses() akzeptiert gültigen Code', CompileResult::parses( "<?php echo 1;" ) === TRUE );
 
@@ -387,7 +386,6 @@ check( 'Nichts wurde eingebettet', $nothingResult->getInlined() === [] );
 check( 'Beide Includes wurden bewusst übergangen', count( $nothingResult->getSkipped() ) === 2, 'übergangen: ' . count( $nothingResult->getSkipped() ) );
 check( 'Quelle bleibt byte-identisch', $nothingResult->getContent() === file_get_contents( $nothingPath ) );
 check( 'Kein Fehlergrund, keine Aufmerksamkeit nötig', $nothingResult->getFailureReason() === NULL && !$nothingResult->getStatus()->needsAttention() );
-check( 'UNCHANGED ist cachebar', $nothingResult->isCacheable() === TRUE );
 
 ####################################################################
 echo "\n\033[1mDifferential-Test mit magischen Konstanten\033[0m\n";

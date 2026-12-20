@@ -58,17 +58,6 @@ class CompileResult
     }
 
     /**
-     * Darf das Ergebnis gecacht werden?
-     *
-     * Immer — siehe CompileStatus. Auch ein Rückfall auf die Quelle gehört in
-     * den Cache, sonst wird bei jedem Request vergeblich neu kompiliert.
-     */
-    public function isCacheable(): bool
-    {
-        return $this->status->isCacheable();
-    }
-
-    /**
      * Warum musste zurückgefallen werden? NULL, wenn alles glatt lief.
      */
     public function getFailureReason(): ?string
