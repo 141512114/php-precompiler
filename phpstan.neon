@@ -12,6 +12,7 @@ parameters:
         - tests/constants.php
         - tests/fragments.php
         - tests/fragments-wordpress.php
+        - corpus/wordpress/fragments.php
     ignoreErrors:
         # check() ändert $failed und $failures über global. PHPStan sieht das nicht
         # und hält die Abfragen am Ende für immer gleich.

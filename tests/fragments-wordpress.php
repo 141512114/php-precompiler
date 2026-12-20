@@ -112,5 +112,83 @@ $peeled = wpPeel( 'wp-peel-cycle', [
 ] );
 check( 'Schälen im Zyklus endet am Include', $peeled[ 'functions' ] === [ 'foo' ] && (string) $peeled[ 'obstacle' ] === 'include: ' . realpath( dirname( $wpBase . '/wp-peel-cycle/a.php' ) . '/b.php' ), (string) $peeled[ 'obstacle' ] );
 
+echo "\n\033[1mFragment-Analyse WordPress – Korpus-Skript\033[0m\n";
+
+require_once __DIR__ . '/../corpus/wordpress/fragments.php';
+
+$guard1 = "<?php\ndefined( 'ABSPATH' ) || exit;\n?><p>x</p>";
+$guard2 = "<?php // Schutz\nif ( ! defined( \"ABSPATH\" ) ) { die(); }\necho 1;";
+$guard3 = "<?php\ndefined( 'ABSPATH' ) or exit();\n?><p>x</p>";
+$guard4 = "<?php\nif ( ! defined( 'ABSPATH' ) ) exit;\necho 1;";
+
+foreach ( [ $guard1, $guard2, $guard3, $guard4 ] as $n => $code ) {
+    $stripped = \Corpus\WordPress\stripGuard( $code );
+    check( 'Schutz Form ' . ( $n + 1 ) . ' entfernt, Länge gleich', !str_contains( $stripped, 'ABSPATH' ) && strlen( $stripped ) === strlen( $code ), $stripped );
+}
+
+$late = "<?php echo 1; defined( 'ABSPATH' ) || exit; ?><p>x</p>";
+check( 'Schutz nach anderem Code bleibt', \Corpus\WordPress\stripGuard( $late ) === $late );
+$closeTag = "<?php defined( 'ABSPATH' ) || exit ?><p>x</p>";
+check( 'Schutz mit ?> statt ; bleibt', \Corpus\WordPress\stripGuard( $closeTag ) === $closeTag );
+
+$guarded = fragFixture( 'wp-guard', [ 'a.php' => "<?php defined( 'ABSPATH' ) || exit; ?><p>x</p>" ] );
+check( 'Mit Schutz: Hindernis exit', (string) FragmentPeeler::peel( ( new IncludeGraph() )->build( $guarded ), $guarded )[ 'obstacle' ] === 'konstrukt: exit' );
+check( 'Schutz entfernt: Datei besteht', FragmentPeeler::peel( ( new IncludeGraph( new \Corpus\WordPress\GuardStrippingRepository() ) )->build( $guarded ), $guarded )[ 'passed' ] );
+$guardedLate = fragFixture( 'wp-guard-late', [ 'a.php' => $late ] );
+check( 'Schutz in der Mitte: auch entfernt Hindernis exit', (string) FragmentPeeler::peel( ( new IncludeGraph( new \Corpus\WordPress\GuardStrippingRepository() ) )->build( $guardedLate ), $guardedLate )[ 'obstacle' ] === 'konstrukt: exit' );
+
+check( 'Klasse mit echo gibt aus und deklariert', \Corpus\WordPress\isOutputFile( '<?php class A {} echo 1;' ) === FALSE );
+check( 'Reines HTML ist ausgebend', \Corpus\WordPress\isOutputFile( '<p>x</p>' ) === TRUE );
+check( 'Closure ist keine Deklaration', \Corpus\WordPress\isOutputFile( '<?php $f = function () {}; echo 1;' ) === TRUE );
+check( 'Anonyme Klasse ist keine Deklaration', \Corpus\WordPress\isOutputFile( '<?php $o = new class {}; echo 1;' ) === TRUE );
+check( 'Funktion mit Referenz ist eine Deklaration', \Corpus\WordPress\isOutputFile( '<?php function &f() {} echo 1;' ) === FALSE );
+check( 'Ohne Ausgabe: NULL', \Corpus\WordPress\isOutputFile( '<?php define( "X", 1 );' ) === NULL );
+
+check( 'Gruppe php', \Corpus\WordPress\groupOf( 'sprintf' ) === 'php' );
+check( 'Gruppe escaping', \Corpus\WordPress\groupOf( 'esc_html' ) === 'escaping' );
+check( 'Gruppe sonstige', \Corpus\WordPress\groupOf( 'foo_bar' ) === 'sonstige' );
+
+check( 'Bereich Plugin', \Corpus\WordPress\areaOf( '/s/wp-content/plugins/woocommerce/templates/a.php', '/s' ) === 'woocommerce' );
+check( 'Bereich Ein-Datei-Plugin', \Corpus\WordPress\areaOf( '/s/wp-content/plugins/hello.php', '/s' ) === 'hello' );
+check( 'Bereich Theme', \Corpus\WordPress\areaOf( '/s/wp-content/themes/storefront/a.php', '/s' ) === 'storefront' );
+check( 'Bereich Kern', \Corpus\WordPress\areaOf( '/s/wp-includes/a.php', '/s' ) === 'kern' );
+
+$mini = dirname( fragFixture( 'wp-mini', [
+    'site/index.php' => "<?php define( 'ABSPATH', __DIR__ . '/' ); require ABSPATH . 'x.php';",
+    'site/x.php'     => "<?php defined( 'ABSPATH' ) || exit; ?><p><?php do_action( 'x' ); ?></p>",
+    'site/c.php'     => '<?php class C {} echo 1;',
+    'out.php'        => '<?php echo 1;',
+] ), 2 );
+mkdir( $mini . '/rec' );
+file_put_contents( $mini . '/rec/a.ndjson', json_encode( [
+    'uri' => '/', 'method' => 'GET', 'status' => 200,
+    'files' => [ $mini . '/site/index.php', $mini . '/site/x.php', $mini . '/site/c.php', $mini . '/out.php' ],
+] ) . "\n" );
+
+$report = \Corpus\WordPress\buildReport( $mini . '/site', $mini . '/rec' );
+$expect = [
+    'recorded'                         => 4,
+    'skipped'                          => 1,
+    'output_files'                     => 1,
+    'output_with_declarations'         => 1,
+    'includes.total'                   => 1,
+    'includes.fragments'               => 0,
+    'includes.reasons.pfad'            => 1,
+    'includes.constant_paths_resolvable' => 1,
+    'files.S0.passed'                  => 0,
+    'files.S1.passed'                  => 1,
+    'files.S1.groups.hooks.alone'      => 1,
+];
+
+foreach ( $expect as $key => $value ) {
+
+    $actual = $report;
+
+    foreach ( explode( '.', $key ) as $part ) $actual = is_array( $actual ) ? ( $actual[ $part ] ?? NULL ) : NULL;
+
+    check( "Bericht $key = $value", $actual === $value, var_export( $actual, TRUE ) );
+
+}
+
 // Temporäre Projekte wieder entfernen
 exec( 'rm -rf ' . escapeshellarg( $wpBase ) );
