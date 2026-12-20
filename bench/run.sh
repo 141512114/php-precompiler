@@ -39,10 +39,12 @@ N="${1:-500}"
 WARMUP="${2:-50}"
 REPEATS="${3:-3}"
 RAWROOT="$ROOT/bench/results/raw"
-# BENCH_FRAG_DIR legt den Cache woanders hin, etwa auf das Dateisystem des
-# Containers statt in den vom Mac eingehaengten Projektordner. build.sh und
-# run.sh muessen denselben Wert sehen, der Pfad steht im Kompilat.
-FRAG="${BENCH_FRAG_DIR:-$ROOT/bench/results/fragment-cache}"
+# Standard ist /tmp, also das Dateisystem des Containers. Im vom Mac
+# eingehaengten Projektordner ging jeder Dateizugriff ueber die Grenze zur VM
+# und hat Variante 6 um rund 0,08 ms je Request verfaelscht (Messung 20.12.).
+# BENCH_FRAG_DIR legt den Cache woanders hin. build.sh und run.sh muessen
+# denselben Wert sehen, der Pfad steht im Kompilat.
+FRAG="${BENCH_FRAG_DIR:-/tmp/phppc-fragment-cache}"
 
 PAGES=( flat nested deep )
 

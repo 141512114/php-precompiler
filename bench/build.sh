@@ -22,10 +22,12 @@ FLOG="$ROOT/bench/results/build-fragments"
 # Cache-Verzeichnis des Fragment-Caches (Variante 6). Absolut, weil der Pfad
 # woertlich im Kompilat steht, und ausserhalb jeder Dokumentwurzel: Wer es
 # beschreiben kann, kann HTML in die Seite schleusen.
-# BENCH_FRAG_DIR legt den Cache woanders hin, etwa auf das Dateisystem des
-# Containers statt in den vom Mac eingehaengten Projektordner. build.sh und
-# run.sh muessen denselben Wert sehen, der Pfad steht im Kompilat.
-FRAG="${BENCH_FRAG_DIR:-$ROOT/bench/results/fragment-cache}"
+# Standard ist /tmp, also das Dateisystem des Containers. Im vom Mac
+# eingehaengten Projektordner ging jeder Dateizugriff ueber die Grenze zur VM
+# und hat Variante 6 um rund 0,08 ms je Request verfaelscht (Messung 20.12.).
+# BENCH_FRAG_DIR legt den Cache woanders hin. build.sh und run.sh muessen
+# denselben Wert sehen, der Pfad steht im Kompilat.
+FRAG="${BENCH_FRAG_DIR:-/tmp/phppc-fragment-cache}"
 
 PAGES=( flat nested deep )
 
