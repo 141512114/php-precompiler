@@ -84,6 +84,13 @@ class Compiler
 
         $result->setContent( $content );
 
+        // Ob eingebettet werden darf, hängt an jeder Datei des Graphen (etwa an einem
+        // späteren require_once), nicht nur an den eingebetteten.
+        foreach ( $graph->getFiles() as $file ) {
+            $hash = $graph->getSource( $file )?->getRawHash();
+            if ( $hash !== NULL ) $result->addDependency( $file, $hash );
+        }
+
         $this->ensureUsableResult( $result, $graph );
 
         return $result;

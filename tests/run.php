@@ -815,6 +815,17 @@ $acPreOut = $acRun( $acPre, '-d auto_prepend_file=' . escapeshellarg( $acPrepend
 check( 'Als auto_prepend_file: gleiche Ausgabe', $acPreOut === "Geändert: vorgeschaltet\n", $acPreOut );
 check( 'Als auto_prepend_file: Kompilat angelegt', str_contains( (string) @file_get_contents( $acCache . '/' . md5( $acPre ) . '.txt' ), 'eingebettet: partial.php' ) );
 
+// Ob eingebettet werden darf, hängt auch an Dateien, die nicht eingebettet werden.
+// Ändert sich eine davon, muss der Eintrag verfallen.
+$acGraph = $acDir . '/graph.php';
+file_put_contents( $acGraph, "<?php\ndefine( 'PHPPC_CACHE_DIR', " . var_export( $acCache, TRUE ) . " );\nrequire_once " . var_export( $acBoot, TRUE ) . ";\nrequire __DIR__ . '/once.php';\nrequire __DIR__ . '/lib.php';\n" );
+file_put_contents( $acDir . '/once.php', "<?php\necho \"einmal\\n\";\n" );
+file_put_contents( $acDir . '/lib.php', "<?php\nfunction acLib() {}\n" );
+check( 'Graph-Datei: erster Aufruf bettet ein', $acRun( $acGraph ) === "einmal\n" && str_contains( (string) @file_get_contents( $acCache . '/' . md5( $acGraph ) . '.txt' ), 'eingebettet: once.php' ) );
+file_put_contents( $acDir . '/lib.php', "<?php\nrequire_once __DIR__ . '/once.php';\nfunction acLib() {}\n" );
+$acGraphOut = $acRun( $acGraph );
+check( 'Geänderte, nicht eingebettete Datei des Graphen führt zu neuer Kompilierung', $acGraphOut === "einmal\n", $acGraphOut );
+
 check( 'skipBootstrap lässt Inhalt ohne Einbinden unverändert', \General\Cache\AutoCache::skipBootstrap( "<?php\necho 1;\n" ) === "<?php\necho 1;\n" );
 check( 'skipBootstrap gibt bei namespace mit Klammern auf', \General\Cache\AutoCache::skipBootstrap( "<?php\nnamespace A { }\nrequire '/x/auto_cache.php';\necho 1;" ) === "<?php\nnamespace A { }\nrequire '/x/auto_cache.php';\necho 1;" );
 check( 'skipBootstrap erkennt nur auto_cache.php als ganzen Dateinamen', \General\Cache\AutoCache::skipBootstrap( "<?php\nrequire '/x/my_auto_cache.php';\necho 1;" ) === "<?php\nrequire '/x/my_auto_cache.php';\necho 1;" );
