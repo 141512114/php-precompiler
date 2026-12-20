@@ -219,6 +219,10 @@ $negativeCases = [
     'Zieldatei deklariert eine Funktion' => [ 'hoisting/root.php',      'ersten Zeile' ],
     'relatives Include in der Zieldatei' => [ 'relativeNested/root.php', 'relativ' ],
     'require, danach require_once derselben Datei' => [ 'requireThenOnce/root.php', 'mehrfach' ],
+    'use-Import in der einbettenden Datei' => [ 'useOwner/root.php',  'use' ],
+    'use-Import in der Zieldatei'         => [ 'useTarget/root.php', 'use' ],
+    'Sprungmarke in der Zieldatei'        => [ 'labels/root.php',    'Sprungmarke' ],
+    'Shebang-Zeile in der Zieldatei'      => [ 'shebang/root.php',   'Shebang' ],
 ];
 
 foreach ( $negativeCases as $label => [ $file, $needle ] ) {
@@ -298,6 +302,14 @@ check( 'top-level return wird erkannt', $factsReturn->hasTopLevelReturn() === TR
 $factsFn = must( $scanner->scanFile( "$fixtures/onceMultiple/helper.php" ), 'onceMultiple/helper.php' );
 check( 'return in einer Funktion zählt nicht als top-level', $factsFn->hasTopLevelReturn() === FALSE );
 check( 'Funktionsdeklaration wird erfasst', in_array( 'helper', $factsFn->getDeclaredSymbols(), TRUE ) );
+
+$factsNoImports = $scanner->scanSource( "<?php\n\$f = function () use ( \$x ) {};\nclass A { use T; }\n" );
+check( 'Closure-use und Trait-use zählen nicht als Import', $factsNoImports->hasUseImports() === FALSE );
+check( 'use auf oberster Ebene zählt als Import', $scanner->scanSource( "<?php\nuse function A\\b;\n" )->hasUseImports() === TRUE );
+
+$factsNoLabels = $scanner->scanSource( "<?php\n\$a = \$b ? FOO : BAR;\nswitch ( \$a ) { case FOO: break; }\nf( name: 1 );\nfunction g(): int { return 1; }\n" );
+check( 'Ternär, case, benannte Argumente und Rückgabetyp sind keine Sprungmarken', $factsNoLabels->hasLabels() === FALSE );
+check( 'Sprungmarke nach einem Block wird erkannt', $scanner->scanSource( "<?php\nif ( \$a ) { }\nende:\necho 1;\n" )->hasLabels() === TRUE );
 
 ####################################################################
 echo "\n\033[1mDifferential-Test — kompiliert muss identisch zum Original sein\033[0m\n";

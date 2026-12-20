@@ -171,6 +171,8 @@ class TokenScanner
             namespaces:             array_values( array_unique( $state->namespaces ) ),
             declaredSymbols:        array_values( array_unique( $state->declaredSymbols ) ),
             hasHaltCompiler:        $state->hasHaltCompiler,
+            hasUseImports:          $state->hasUseImports,
+            hasLabels:              $state->hasLabels,
             events:                 $this->events,
             functionEvents:         $this->functionEvents,
             orphanFunctionEvents:   $this->orphanEvents
@@ -581,6 +583,17 @@ class TokenScanner
                 if ( $name !== '' ) $state->namespaces[] = $name;
                 return;
 
+            case T_USE:
+                // Import, kein Trait-use im Klassenrumpf und kein use ( … ) einer Closure
+                if ( !$state->isInClassBody() && $this->previousSignificant( $tokens, $i )?->text !== ')' ) {
+                    $state->hasUseImports = TRUE;
+                }
+                return;
+
+            case T_STRING:
+                if ( $this->isLabel( $tokens, $i ) ) $state->hasLabels = TRUE;
+                return;
+
         }
 
         // Deklarierte Symbole erfassen (für die *_once-Kollisionsprüfung)
@@ -596,6 +609,25 @@ class TokenScanner
 
             }
         }
+    }
+
+    /**
+     * Steht an Position $i eine Sprungmarke (`name:` am Anfang einer Anweisung)?
+     *
+     * Ternäre Ausdrücke, case, benannte Argumente und Rückgabetypen haben vor dem
+     * Namen ein anderes Token als ein Anweisungsende.
+     *
+     * @param PhpToken[] $tokens
+     */
+    private function isLabel( array $tokens, int $i ): bool
+    {
+        for ( $j = $i + 1, $count = count( $tokens ); $j < $count && $tokens[ $j ]->isIgnorable(); $j++ );
+
+        if ( ( $tokens[ $j ] ?? NULL )?->text !== ':' ) return FALSE;
+
+        $previous = $this->previousSignificant( $tokens, $i );
+
+        return $previous === NULL || in_array( $previous->text, [ ';', '{', '}', ':' ], TRUE ) || $previous->is( T_CLOSE_TAG );
     }
 
     /**

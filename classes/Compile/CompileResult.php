@@ -148,8 +148,9 @@ class CompileResult
      *
      * Früher lief hier "php -l" in einem Unterprozess. Das kostet pro Aufruf
      * einen kompletten Interpreterstart, und diese Prüfung kann im Request-Pfad
-     * landen. Die Abdeckung ist dieselbe: beide parsen nur, keiner von beiden
-     * erkennt etwa doppelte Deklarationen.
+     * landen. Die Abdeckung ist geringer: "php -l" kompiliert auch und findet
+     * so etwa doppelte Sprungmarken oder kollidierende use-Importe, TOKEN_PARSE
+     * nicht. Solche Fälle muss deshalb der InlineSafetyChecker vorher ausschließen.
      */
     public function isSyntacticallyValid(): bool
     {

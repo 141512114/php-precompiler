@@ -23,6 +23,8 @@ class FileFacts
     private bool $hasInlineHtml;
     private bool $endsInsidePhp;
     private bool $hasHaltCompiler;
+    private bool $hasUseImports;
+    private bool $hasLabels;
 
     /** @var string[] */
     private array $namespaces;
@@ -60,8 +62,12 @@ class FileFacts
         bool   $hasHaltCompiler = FALSE,
         array  $events = [],
         array  $functionEvents = [],
-        array  $orphanFunctionEvents = []
+        array  $orphanFunctionEvents = [],
+        bool   $hasUseImports = FALSE,
+        bool   $hasLabels = FALSE
     ) {
+        $this->hasUseImports        = $hasUseImports;
+        $this->hasLabels            = $hasLabels;
         $this->events               = $events;
         $this->functionEvents       = $functionEvents;
         $this->orphanFunctionEvents = $orphanFunctionEvents;
@@ -200,6 +206,18 @@ class FileFacts
     public function hasHaltCompiler(): bool
     {
         return $this->hasHaltCompiler;
+    }
+
+    /** Importiert die Datei Namen per use auf oberster Ebene? */
+    public function hasUseImports(): bool
+    {
+        return $this->hasUseImports;
+    }
+
+    /** Enthält die Datei eine Sprungmarke (Ziel eines goto)? */
+    public function hasLabels(): bool
+    {
+        return $this->hasLabels;
     }
 
     /** @return string[] */
