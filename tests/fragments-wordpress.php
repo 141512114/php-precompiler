@@ -10,6 +10,8 @@
 use General\Analysis\IncludeGraph;
 use General\Analysis\SourceRepository;
 use General\Fragment\FragmentAnalyzer;
+use General\Fragment\FragmentPeeler;
+use General\Fragment\FragmentReason;
 use General\Fragment\FragmentVerdict;
 
 echo "\n\033[1mFragment-Analyse WordPress – Quelltext umformen\033[0m\n";
@@ -75,6 +77,40 @@ $pageFile = fragFixture( 'wp-page-a', [ 'a.php' => "<?php extract( [] );\n" ] );
 check( 'pageReason meldet extract', (string) ( new FragmentAnalyzer( ( new IncludeGraph() )->build( $pageFile ) ) )->pageReason() === 'seite-scope: extract' );
 $pageFile = fragFixture( 'wp-page-b', [ 'a.php' => "<?php echo 1;\n" ] );
 check( 'pageReason ohne Befund ist NULL', ( new FragmentAnalyzer( ( new IncludeGraph() )->build( $pageFile ) ) )->pageReason() === NULL );
+
+echo "\n\033[1mFragment-Analyse WordPress – Schälen\033[0m\n";
+
+/**
+ * Schälergebnis für eine Fixture, Wurzel ist die erste Datei.
+ *
+ * @param array<string, string> $files
+ *
+ * @return array{passed: bool, functions: list<string>, obstacle: ?FragmentReason}
+ */
+function wpPeel( string $name, array $files, bool $inputs = FALSE ): array
+{
+    $root = fragFixture( $name, $files );
+
+    return FragmentPeeler::peel( ( new IncludeGraph() )->build( $root ), $root, $inputs );
+}
+
+$peeled = wpPeel( 'wp-peel-two', [ 'a.php' => '<?php echo foo( bar() );' ] );
+check( 'Schälen findet zwei Funktionen und besteht', $peeled[ 'passed' ] && $peeled[ 'functions' ] === [ 'foo', 'bar' ], json_encode( $peeled[ 'functions' ] ) ?: '' );
+
+$peeled = wpPeel( 'wp-peel-cuf', [ 'a.php' => '<?php echo foo(); call_user_func( "x" );' ] );
+check( 'Schälen endet an call_user_func ohne Ausnahme', !$peeled[ 'passed' ] && $peeled[ 'functions' ] === [ 'foo' ] && (string) $peeled[ 'obstacle' ] === 'seite-scope: call_user_func' );
+check( 'Schälen endet an compact', (string) wpPeel( 'wp-peel-compact', [ 'a.php' => '<?php compact( "a" );' ] )[ 'obstacle' ] === 'seite-scope: compact' );
+check( 'Schälen endet an parse_str mit zwei Argumenten', (string) wpPeel( 'wp-peel-parse', [ 'a.php' => '<?php parse_str( "a", $b );' ] )[ 'obstacle' ] === 'seite-scope: parse_str' );
+
+$globalCode = [ 'a.php' => '<?php foo(); global $x; echo $x;' ];
+check( 'Schälen ohne Eingaben endet an global', (string) wpPeel( 'wp-peel-global-a', $globalCode )[ 'obstacle' ] === 'konstrukt: global' );
+check( 'Schälen mit Eingaben besteht', wpPeel( 'wp-peel-global-b', $globalCode, TRUE )[ 'passed' ] );
+
+$peeled = wpPeel( 'wp-peel-cycle', [
+    'a.php' => "<?php foo(); include __DIR__ . '/b.php';",
+    'b.php' => "<?php foo(); include __DIR__ . '/a.php';",
+] );
+check( 'Schälen im Zyklus endet am Include', $peeled[ 'functions' ] === [ 'foo' ] && (string) $peeled[ 'obstacle' ] === 'include: ' . realpath( dirname( $wpBase . '/wp-peel-cycle/a.php' ) . '/b.php' ), (string) $peeled[ 'obstacle' ] );
 
 // Temporäre Projekte wieder entfernen
 exec( 'rm -rf ' . escapeshellarg( $wpBase ) );
