@@ -811,6 +811,7 @@ exec( 'rm -rf ' . escapeshellarg( $acDir ) );
 
 require __DIR__ . '/constants.php';
 require __DIR__ . '/fragments.php';
+require __DIR__ . '/fragments-wordpress.php';
 
 ####################################################################
 

@@ -61,6 +61,16 @@ class SourceRepository
         return $this->cache[ $path ] = $this->load( $path );
     }
 
+    /**
+     * Haken für Unterklassen: formt den Rohtext vor der Analyse um.
+     *
+     * Der Hash der Quelle bleibt der des Originals.
+     */
+    protected function transform( string $raw, string $path ): string
+    {
+        return $raw;
+    }
+
     private function load( string $path ): ?PreparedSource
     {
         if ( !is_file( $path ) || !is_readable( $path ) ) return NULL;
@@ -69,10 +79,11 @@ class SourceRepository
 
         if ( $raw === FALSE ) return NULL;
 
+        $text     = $this->transform( $raw, $path );
         $replaced = 0;
         $source   = $this->resolver !== NULL
-            ? $this->resolver->resolve( $raw, $path, $replaced )
-            : $raw;
+            ? $this->resolver->resolve( $text, $path, $replaced )
+            : $text;
 
         $facts = $this->scanner->scanSource( $source, $path );
 

@@ -14,8 +14,35 @@ use General\File\Include\FileInclude;
  */
 final class FragmentAnalyzer
 {
-    public function __construct( private readonly IncludeGraph $graph )
-    {
+    /** @var array<string, true>|null Beschriebene Variablen aller Dateien des Graphen (Annahme „Eingaben“). */
+    private ?array $graphWrites = NULL;
+
+    /** @var array<string, true> Funktionen, die als rein gelten (Annahme, nur für Auswertungen). */
+    private array $assumedPure = [];
+
+    /**
+     * @param list<string> $assumedPure  Funktionen, die Regel C zusätzlich erlaubt. Gedankenexperiment
+     *                                   für Auswertungen, Compiler und analyze übergeben nichts.
+     * @param bool         $assumeInputs Variablen, die eine Datei liest, aber nirgends beschreibt,
+     *                                   gelten als Eingabe statt als Verstoß; `global` mit solchen
+     *                                   Variablen ist dann erlaubt.
+     *
+     * @throws \InvalidArgumentException Ein Name aus Regel B soll als rein gelten.
+     */
+    public function __construct(
+        private readonly IncludeGraph $graph,
+        array $assumedPure = [],
+        private readonly bool $assumeInputs = FALSE
+    ) {
+        foreach ( $assumedPure as $name ) {
+
+            if ( self::forbiddenReason( $name ) !== NULL ) {
+                throw new \InvalidArgumentException( "Regel B verbietet $name, es kann nicht als rein gelten." );
+            }
+
+            $this->assumedPure[ strtolower( ltrim( $name, '\\' ) ) ] = TRUE;
+
+        }
     }
 
     /** Reine Funktionen, die ein Fragment aufrufen darf (Spec §5.2 C). */
@@ -55,6 +82,13 @@ final class FragmentAnalyzer
         'set_error_handler', 'set_exception_handler',
     ];
 
+    /** Operatoren, die eine Variable beschreiben. */
+    private const WRITE_OPERATORS = [
+        T_PLUS_EQUAL, T_MINUS_EQUAL, T_MUL_EQUAL, T_DIV_EQUAL, T_CONCAT_EQUAL, T_MOD_EQUAL,
+        T_COALESCE_EQUAL, T_INC, T_DEC, T_POW_EQUAL, T_AND_EQUAL, T_OR_EQUAL, T_XOR_EQUAL,
+        T_SL_EQUAL, T_SR_EQUAL,
+    ];
+
     /** Ergebnis von Regel B, einmal je Analyzer berechnet. */
     private FragmentReason|false|null $pageReason = NULL;
 
@@ -84,6 +118,28 @@ final class FragmentAnalyzer
         if ( $leak instanceof FragmentReason ) return FragmentVerdict::dynamic( $leak );
 
         return FragmentVerdict::fragment( $site, $content[ 'files' ], $content[ 'keys' ], $content[ 'constants' ] );
+    }
+
+    /**
+     * Nur Regel C für eine Datei als Wurzel (Datei-Ebene der WordPress-Auswertung).
+     * Regeln A, B und D setzen eine Seite voraus und entfallen.
+     */
+    public function analyzeFile( string $path ): FragmentVerdict
+    {
+        $visiting = [];
+        $content  = $this->checkContent( $path, $visiting );
+
+        if ( $content instanceof FragmentReason ) return FragmentVerdict::dynamic( $content );
+
+        return FragmentVerdict::fragment( $path, $content[ 'files' ], $content[ 'keys' ], $content[ 'constants' ] );
+    }
+
+    /**
+     * Ergebnis von Regel B für den Graphen, NULL ohne Befund.
+     */
+    public function pageReason(): ?FragmentReason
+    {
+        return $this->checkPage();
     }
 
     ####################################
@@ -153,7 +209,8 @@ final class FragmentAnalyzer
 
         foreach ( $prepared->getFacts()->getIncludes() as $include ) $includesAt[ $include->getStart() ] = $include;
 
-        $tokens = $this->tokens( $path );
+        $tokens  = $this->tokens( $path );
+        $writes  = $this->graphWrites();
 
         $files     = [ $path ];
         $keys      = [];
@@ -330,11 +387,7 @@ final class FragmentAnalyzer
                         // Backslash ist der Schlüssel eindeutig.
                         && !str_contains( $key->text, '\\' );
 
-                    $written = $after !== NULL && ( $after->text === '=' || $after->text === '[' || $after->is( [
-                        T_PLUS_EQUAL, T_MINUS_EQUAL, T_MUL_EQUAL, T_DIV_EQUAL, T_CONCAT_EQUAL, T_MOD_EQUAL,
-                        T_COALESCE_EQUAL, T_INC, T_DEC, T_POW_EQUAL, T_AND_EQUAL, T_OR_EQUAL, T_XOR_EQUAL,
-                        T_SL_EQUAL, T_SR_EQUAL,
-                    ] ) );
+                    $written = $after !== NULL && ( $after->text === '=' || $after->text === '[' || $after->is( self::WRITE_OPERATORS ) );
 
                     $previous = $tokens[ $i - 1 ] ?? NULL;
 
@@ -372,6 +425,8 @@ final class FragmentAnalyzer
                     if ( in_array( $name, $block[ 'vars' ], TRUE ) ) continue 2;
                 }
 
+                if ( $this->isInput( $name, $writes ) ) continue;
+
                 return new FragmentReason( FragmentReason::VARIABLE, $name );
 
             }
@@ -383,7 +438,9 @@ final class FragmentAnalyzer
 
                 if ( $next?->text === '(' ) {
 
-                    if ( !in_array( $lower, self::FUNCTIONS, TRUE ) ) return new FragmentReason( FragmentReason::FUNKTION, $lower );
+                    if ( !in_array( $lower, self::FUNCTIONS, TRUE ) && !isset( $this->assumedPure[ $lower ] ) ) {
+                        return new FragmentReason( FragmentReason::FUNKTION, $lower );
+                    }
                     continue;
 
                 }
@@ -398,6 +455,15 @@ final class FragmentAnalyzer
             }
 
             if ( $token->is( self::PLAIN_TOKENS ) ) continue;
+
+            // Annahme „Eingaben“: global auf oberster Ebene, nur mit Eingaben
+            if ( $token->is( T_GLOBAL ) && $this->assumeInputs && $topLevel && $wasStart ) {
+
+                $end = $this->globalEnd( $tokens, $i, $writes );
+
+                if ( $end !== NULL ) { $i = $end - 1; continue; }
+
+            }
 
             if ( $token->text === '&' ) {
                 if ( $next !== NULL && $next->is( T_VARIABLE ) ) return new FragmentReason( FragmentReason::KONSTRUKT, '&' );
@@ -509,7 +575,7 @@ final class FragmentAnalyzer
             // die Analyse nicht, deshalb zählt jeder String mit genau diesem Namen.
             if ( $token->is( T_CONSTANT_ENCAPSED_STRING ) ) {
 
-                $reason = $this->checkFunctionName( $this->stringValue( $token->text ) );
+                $reason = self::forbiddenReason( $this->stringValue( $token->text ) );
 
                 if ( $reason !== NULL ) return $reason;
 
@@ -540,7 +606,7 @@ final class FragmentAnalyzer
 
             }
 
-            $reason = $this->checkFunctionName( $name );
+            $reason = self::forbiddenReason( $name );
 
             if ( $reason !== NULL ) return $reason;
 
@@ -555,7 +621,7 @@ final class FragmentAnalyzer
      * parse_str zählt als String immer: Über einen Callback ist die Zahl der
      * Argumente nicht zu sehen.
      */
-    private function checkFunctionName( string $name ): ?FragmentReason
+    public static function forbiddenReason( string $name ): ?FragmentReason
     {
         $name = strtolower( ltrim( $name, '\\' ) );
 
@@ -637,6 +703,126 @@ final class FragmentAnalyzer
                 }
 
             }
+
+        }
+
+        return NULL;
+    }
+
+    /**
+     * Annahme „Eingaben“: gilt die Variable als Eingabe?
+     *
+     * @param array<string, true> $written
+     */
+    private function isInput( string $name, array $written ): bool
+    {
+        return $this->assumeInputs && $name !== '$this' && $name !== '$_GET'
+            && !in_array( $name, self::SUPERGLOBALS, TRUE ) && !isset( $written[ $name ] );
+    }
+
+    /**
+     * Annahme „Eingaben“: Variablen, die irgendeine Datei des Graphen beschreibt.
+     * Eingebundene Dateien teilen den Scope, deshalb zählt jede Datei, nicht nur
+     * die gerade geprüfte. Ohne die Annahme leer.
+     *
+     * @return array<string, true>
+     */
+    private function graphWrites(): array
+    {
+        if ( !$this->assumeInputs ) return [];
+
+        if ( $this->graphWrites === NULL ) {
+
+            $this->graphWrites = [];
+
+            foreach ( $this->graph->getFiles() as $path ) $this->graphWrites += $this->writtenNames( $this->tokens( $path ) );
+
+        }
+
+        return $this->graphWrites;
+    }
+
+    /**
+     * Variablen, die eine Datei irgendwo beschreibt: Zuweisung (auch nach Index-Gruppen),
+     * zusammengesetzte Zuweisung, ++/--, Referenz, Ziel eines foreach.
+     *
+     * @param list<\PhpToken> $tokens
+     *
+     * @return array<string, true>
+     */
+    private function writtenNames( array $tokens ): array
+    {
+        $written = [];
+        $afterAs = FALSE;
+        $depth   = 0;
+        $count   = count( $tokens );
+
+        for ( $i = 0; $i < $count; $i++ ) {
+
+            $token = $tokens[ $i ];
+
+            if ( $token->is( T_AS ) ) { $afterAs = TRUE; $depth = 0; continue; }
+
+            if ( $afterAs && $token->text === '(' ) $depth++;
+
+            if ( $afterAs && $token->text === ')' ) {
+                if ( $depth === 0 ) $afterAs = FALSE; else $depth--;
+                continue;
+            }
+
+            if ( !$token->is( T_VARIABLE ) ) continue;
+
+            $previous = $tokens[ $i - 1 ] ?? NULL;
+
+            if ( $afterAs || $previous?->text === '&' || $previous?->is( [ T_INC, T_DEC ] ) ) {
+                $written[ $token->text ] = TRUE;
+                continue;
+            }
+
+            // Index-Gruppen überspringen: $x[…][…]
+            $j = $i + 1;
+
+            while ( ( $tokens[ $j ] ?? NULL )?->text === '[' ) {
+
+                $level = 0;
+
+                for ( ; $j < $count; $j++ ) {
+                    if ( $tokens[ $j ]->text === '[' ) $level++;
+                    if ( $tokens[ $j ]->text === ']' && --$level === 0 ) break;
+                }
+
+                $j++;
+
+            }
+
+            $after = $tokens[ $j ] ?? NULL;
+
+            if ( $after !== NULL && ( $after->text === '=' || $after->is( self::WRITE_OPERATORS ) ) ) $written[ $token->text ] = TRUE;
+
+        }
+
+        return $written;
+    }
+
+    /**
+     * Prüft `global $a, $b;` ab Position $i. Liefert die Position des Semikolons,
+     * wenn alle Namen Eingaben sind, sonst NULL.
+     *
+     * @param list<\PhpToken>    $tokens
+     * @param array<string, true> $written
+     */
+    private function globalEnd( array $tokens, int $i, array $written ): ?int
+    {
+        $count = count( $tokens );
+
+        for ( $j = $i + 1; $j < $count; $j += 2 ) {
+
+            if ( !$tokens[ $j ]->is( T_VARIABLE ) || !$this->isInput( $tokens[ $j ]->text, $written ) ) return NULL;
+
+            $separator = $tokens[ $j + 1 ] ?? NULL;
+
+            if ( $separator?->text === ';' ) return $j + 1;
+            if ( $separator?->text !== ',' ) return NULL;
 
         }
 

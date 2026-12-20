@@ -64,5 +64,6 @@ FPM läuft als Daemon (`start.sh`), nicht als PID 1.
   1. `dump-constants.php` bootet WordPress per CLI für `GET /` und schreibt die echten Benutzerkonstanten nach `build/constants.json`. Namen, die nach Zugangsdaten aussehen (Passwort, Schlüssel, Salts, `DB_*`), lässt es weg.
   2. `phppc coverage` statisch: Konstanten nur aus dem Code, in Ausführungsreihenfolge (`build/coverage-static.json`).
   3. `phppc coverage --constants=build/constants.json`: Start mit den echten Werten (`build/coverage-runtime.json`).
+  4. `fragments.php`: Fragment-Einstufung der Includes ab `site/index.php` und der ausgebenden Dateien, geschält unter den Annahmen S0 bis S2 (`build/fragments-report.json`). Läuft auch einzeln: `php fragments.php <site> <aufzeichnungen> <bericht.json>` im Container.
 - Voraussetzung sind die Aufzeichnungen aus `preload-e2e.sh` in `build/recordings`. `coverage.sh` ändert daran nichts.
 - Der Bericht nennt gefunden (sicher/unsicher), fehlend, zusätzlich, die Quote, die häufigsten Lückengründe, die fehlenden Dateien nach Bereich, die Einstiegspunkte und die Annahmen der Analyse.
