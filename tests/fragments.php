@@ -214,6 +214,13 @@ check( 'Regel C vor Regel D', reasonOf( $v ) === 'variable: $rows', reasonOf( $v
 $v = verdictAt( fragFixture( 'abOrder', [ 'root.php' => "<?php define( 'D', __DIR__ ); extract( [] ); require D . '/p.php';\n", 'p.php' => $p ] ), 0 );
 check( 'Regel A vor Regel B', reasonOf( $v ) === 'pfad', reasonOf( $v ) );
 
+$v = verdictAt( fragFixture( 'bConstInclude', [
+    'root.php' => "<?php define( 'D', __DIR__ ); require __DIR__ . '/p.php'; require D . '/o.php';\n",
+    'p.php'    => $p,
+    'o.php'    => $p,
+] ), 0 );
+check( 'Benutzerkonstante im Pfad eines anderen Includes sperrt Fragmente', reasonOf( $v ) === 'seite-scope: include', reasonOf( $v ) );
+
 echo "\n\033[1mFragmentCache\033[0m\n";
 
 /**
@@ -409,6 +416,20 @@ $root = fragFixture( 'cUndef', [
 ] );
 $compiled = fcCompile( $root, fcDir( 'cUndef' ) );
 fcDifferential( 'Undefinierte Konstante', $root, $compiled, [ [], [ 'n' => '1' ] ] );
+
+// b/x.php liest $n aus p.php, die Analyse kennt aber nur a/x.php als erstes Ziel
+$targets = [ 'p.php' => "<?php \$n = 5; ?><p>p</p>\n", 'a/x.php' => "<p>a</p>\n", 'b/x.php' => "<p><?= \$n ?></p>\n" ];
+
+$root = fragFixture( 'cAmbiguousPath', [
+    'root.php' => "<?php if ( isset( \$_GET['q'] ) ) { define( 'DIRX', __DIR__ . '/a' ); } else { define( 'DIRX', __DIR__ . '/b' ); }\nrequire __DIR__ . '/p.php';\nrequire DIRX . '/x.php';\n",
+] + $targets );
+fcDifferential( 'Mehrdeutiger Include-Pfad', $root, fcCompile( $root, fcDir( 'cAmbiguousPath' ) ), [ [], [ 'q' => '1' ] ] );
+
+// Dynamischer Name in define(): Die Auflösung gilt als sicher und ist trotzdem falsch
+$root = fragFixture( 'cWrongPath', [
+    'root.php' => "<?php foreach ( [ 'DIRX' ] as \$k ) define( \$k, __DIR__ . '/b' );\nif ( !defined( 'DIRX' ) ) define( 'DIRX', __DIR__ . '/a' );\nrequire __DIR__ . '/p.php';\nrequire DIRX . '/x.php';\n",
+] + $targets );
+fcDifferential( 'Falsch aufgelöster Include-Pfad', $root, fcCompile( $root, fcDir( 'cWrongPath' ) ), [ [] ] );
 
 $root = fragFixture( 'cChange', [ 'root.php' => "<?php require __DIR__ . '/p.php';\n", 'p.php' => "alt\n" ] );
 $dir  = fcDir( 'cChange' );

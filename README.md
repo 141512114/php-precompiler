@@ -56,6 +56,10 @@ Ob ein Include cachebar ist, entscheidet eine Whitelist über die Tokens des Zie
 belassen. `phppc analyze` zeigt je Include die Einstufung, bei dynamischen mit Grund,
 etwa `dynamisch (variable: $rows)` oder `dynamisch (superglobal: $_SERVER)`.
 
+Kommt auf der Seite ein Include vor, dessen Ziel nicht feststeht, wird dort gar nichts
+gecacht (`seite-scope: include`). Das gilt auch für Pfade mit Benutzerkonstanten wie
+`require ROOT . '/x.php'`: Ihr Wert kann zur Laufzeit ein anderer sein als in der Analyse.
+
 Wirft ein Fragment oder meldet es eine Warnung, wird die Ausgabe nicht gespeichert.
 Fehlt das Verzeichnis oder ist es nicht beschreibbar, läuft der Include jedes Mal.
 

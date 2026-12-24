@@ -529,7 +529,9 @@ final class FragmentAnalyzer
 
                 foreach ( $includes as $include ) {
 
-                    if ( $this->graph->resolveTarget( $include ) === NULL ) {
+                    // Ein Pfad mit Benutzerkonstanten kann zur Laufzeit auf eine Datei zeigen,
+                    // die der Graph nicht kennt, auch wenn die Auflösung als sicher gilt.
+                    if ( $include->getPathExpression()?->hasConstants() || $this->graph->resolveTarget( $include ) === NULL ) {
                         return $this->pageReason = new FragmentReason( FragmentReason::SEITE_SCOPE, 'include' );
                     }
 
